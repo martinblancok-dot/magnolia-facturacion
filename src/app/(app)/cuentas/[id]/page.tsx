@@ -7,7 +7,7 @@ import { pesos } from "@/lib/formato";
 import { linkWhatsapp, numeroWhatsapp } from "@/lib/resumen-cierre";
 import { clienteServidor } from "@/lib/supabase/almacen";
 import { calcularDescuentoCC, PLAZO_DESCUENTO_DIAS, vencimientoDescuento } from "@/lib/cc-descuento";
-import { fichaCC, MEDIOS_PAGO_CC, saldosCC } from "@/lib/supabase/cuentas";
+import { fichaCC, MEDIOS_PAGO_CC, pctEfectivoClientas, saldosCC } from "@/lib/supabase/cuentas";
 import { soloDuenio } from "@/lib/supabase/sesion";
 
 const fecha = (iso: string) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
@@ -24,7 +24,10 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
   const local = (n: number | null | undefined) => (n === 2 ? "Beauty" : n === 1 ? "Home" : "");
   const pasada = saldo > c.limite;
   // descuento por pagar a tiempo: vale hasta 30 días después de que empezó la deuda
-  const deudaDesde = (await saldosCC(db, [id])).get(id)?.deudaDesde ?? null;
+  const saldoCC = await saldosCC(db, [id]);
+  const deudaDesde = saldoCC.get(id)?.deudaDesde ?? null;
+  const pctEfectivo = (await pctEfectivoClientas(db, saldoCC, [id])).get(id) ?? 0.15;
+  const pctEfectivoTxt = `${(Math.round(pctEfectivo * 1000) / 10).toLocaleString("es-AR")}%`;
   const vence = saldo > 0.5 ? vencimientoDescuento(deudaDesde) : null;
   const descuentoVigente = saldo > 0.5 && !calcularDescuentoCC({ monto: saldo, medio: "efectivo", debe: saldo, deudaDesde }).error;
   const venceTxt = vence?.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
@@ -68,7 +71,7 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
             <input type="checkbox" name="descuento" className="mt-1" defaultChecked={descuentoVigente} disabled={!descuentoVigente} />
             <span className="text-sm"><b>Aplicar el descuento por pagar a tiempo</b>
               <span className="block text-xs text-suave">{descuentoVigente
-                ? `Vale hasta el ${venceTxt} (${PLAZO_DESCUENTO_DIAS} días desde que empezó la deuda). Efectivo 15% · transferencia, débito o crédito en un pago 10%. En cuotas no hay descuento. Entra a la caja solo lo que cobrás; la deuda baja por el monto completo.`
+                ? `Vale hasta el ${venceTxt} (${PLAZO_DESCUENTO_DIAS} días desde que empezó la deuda). Efectivo ${pctEfectivoTxt}${pctEfectivo > 0.1501 ? " (incluye Navidad al 20%)" : ""} · transferencia, débito o crédito en un pago 10%. En cuotas no hay descuento. Entra a la caja solo lo que cobrás; la deuda baja por el monto completo.`
                 : saldo > 0.5 ? `Ya pasaron los ${PLAZO_DESCUENTO_DIAS} días: se cobra a precio de lista.` : "La cuenta no tiene deuda."}</span></span>
           </label>
         </Formulario>

@@ -44,7 +44,7 @@ interface Carrito {
   dividir?: { monto: string; resto: MedioPago } | null; // pago en dos medios
   cc?: ClienteCaja | null; // venta a cuenta corriente: la clienta
 }
-type ClienteCaja = { id: string; nombre: string; telefono?: string | null; limite: number; debe: number; deudaDesde?: string | null };
+type ClienteCaja = { id: string; nombre: string; telefono?: string | null; limite: number; debe: number; deudaDesde?: string | null; pctEfectivo?: number };
 const carritoNuevo = (): Carrito => ({ id: crypto.randomUUID(), items: [], medio: "efectivo", pagaCon: "", modoGc: false, montoGc: "", gc: null, codigoGc: "", medioResto: "efectivo" });
 const vacio = (c: Carrito) => c.items.length === 0 && !c.modoGc && !c.gc && !c.cambio;
 
@@ -667,7 +667,7 @@ export function Caja() {
     const monto = Number(pagoCC.monto.replace(/\./g, "").replace(",", ".")) || 0;
     if (!(monto > 0)) { setAviso({ ok: false, texto: "Poné cuánto paga." }); return; }
     setPagoCC({ ...pagoCC, enviando: true });
-    const conDescuento = pagoCC.descuento && !calcularDescuentoCC({ monto, medio: pagoCC.medio, debe: pagoCC.cliente.debe, deudaDesde: pagoCC.cliente.deudaDesde ?? null }).error;
+    const conDescuento = pagoCC.descuento && !calcularDescuentoCC({ monto, medio: pagoCC.medio, debe: pagoCC.cliente.debe, deudaDesde: pagoCC.cliente.deudaDesde ?? null, pctEfectivo: pagoCC.cliente.pctEfectivo }).error;
     try {
       await subir(); // que el servidor ya tenga esta caja, así el efectivo entra en el arqueo
       const r = await fetch("/api/cc/pagos", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -901,7 +901,7 @@ export function Caja() {
                 </select></label>
               {(() => {
                 const m = Number(pagoCC.monto.replace(/\./g, "").replace(",", ".")) || 0;
-                const d = calcularDescuentoCC({ monto: m, medio: pagoCC.medio, debe: pagoCC.cliente.debe, deudaDesde: pagoCC.cliente.deudaDesde ?? null });
+                const d = calcularDescuentoCC({ monto: m, medio: pagoCC.medio, debe: pagoCC.cliente.debe, deudaDesde: pagoCC.cliente.deudaDesde ?? null, pctEfectivo: pagoCC.cliente.pctEfectivo });
                 const vence = vencimientoDescuento(pagoCC.cliente.deudaDesde ?? null);
                 return (
                   <label className="flex basis-full items-start gap-2 text-sm">

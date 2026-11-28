@@ -1,15 +1,35 @@
 // Descuento por pagar a tiempo una cuenta corriente.
 // La venta a cuenta queda a precio de lista; al cobrar, si paga dentro del plazo, se descuenta como en una venta normal:
 // efectivo 15% · transferencia, débito o crédito en un pago 10% · cuotas/QR sin descuento.
+// En efectivo los productos de Navidad llevan 20% (como en la tienda): el porcentaje se pondera por lo que tiene la deuda.
 // Solo lo aplican Martín y Sofi (quien cobra la cuenta), y es opcional: se tilda al cobrar.
 
 export const PLAZO_DESCUENTO_DIAS = 30;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+export const PCT_EFECTIVO = 0.15;
+export const PCT_EFECTIVO_NAVIDAD = 0.2;
+
+/** Los productos de Navidad tienen el SKU que empieza con NAV (igual que en la tienda online). */
+export const esNavidad = (sku: string | null | undefined) => /^NAV/i.test((sku ?? "").trim());
+
+/**
+ * Descuento en efectivo de una cuenta: 15%, y 20% para la parte de la deuda que es de Navidad
+ * (se pondera por el importe de cada producto comprado a cuenta).
+ */
+export function pctEfectivoCC(lineas: { sku: string | null; total: number }[]): number {
+  let nav = 0, resto = 0;
+  for (const l of lineas) { if (esNavidad(l.sku)) nav += l.total; else resto += l.total; }
+  const total = nav + resto;
+  if (!(total > 0) || !(nav > 0)) return PCT_EFECTIVO;
+  const parteNav = Math.min(1, nav / total);
+  return PCT_EFECTIVO + (PCT_EFECTIVO_NAVIDAD - PCT_EFECTIVO) * parteNav;
+}
+
 /** Porcentaje de descuento según cómo paga (0 = ese medio no tiene descuento). */
-export function pctDescuentoCC(medio: string): number {
-  if (medio === "efectivo") return 0.15;
+export function pctDescuentoCC(medio: string, pctEfectivo: number = PCT_EFECTIVO): number {
+  if (medio === "efectivo") return pctEfectivo;
   if (medio === "transferencia" || medio === "debito" || medio === "credito") return 0.1;
   return 0;
 }
@@ -26,6 +46,7 @@ export interface EntradaDescuentoCC {
   medio: string;
   debe: number;               // lo que debe hoy
   deudaDesde: string | null;  // desde cuándo debe (la última vez que estuvo en cero)
+  pctEfectivo?: number;       // descuento en efectivo de esta cuenta (15%, o más si tiene Navidad)
   ahora?: Date;
 }
 
@@ -39,7 +60,7 @@ export interface ResultadoDescuentoCC {
 /** Calcula el descuento de un pago. Si no se puede aplicar devuelve descuento 0 y el motivo en `error`. */
 export function calcularDescuentoCC(e: EntradaDescuentoCC): ResultadoDescuentoCC {
   const monto = r2(e.monto);
-  const pct = pctDescuentoCC(e.medio);
+  const pct = pctDescuentoCC(e.medio, e.pctEfectivo);
   const sin = (error: string): ResultadoDescuentoCC => ({ descuento: 0, cobrado: monto, pct, error });
   if (!(monto > 0)) return sin("Poné cuánto paga.");
   if (pct === 0) return sin("Ese medio de pago no tiene descuento (solo efectivo, transferencia, débito o crédito en un pago).");

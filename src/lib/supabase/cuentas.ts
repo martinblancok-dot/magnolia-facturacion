@@ -1,6 +1,6 @@
 // Cuentas corrientes: saldos, ficha de cada clienta y pagos. Solo se usa del lado del servidor.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { calcularDescuentoCC } from "../cc-descuento";
+import { calcularDescuentoCC, pctEfectivoCC } from "../cc-descuento";
 
 export interface ClienteCC { id: string; nombre: string; telefono: string | null; dni: string | null; notas: string | null; limite: number; activo: boolean; creado_en: string }
 export interface SaldoCC { debe: number; compras: number; pagos: number; ultimaCompra: string | null; ultimoPago: string | null; deudaDesde: string | null }
@@ -37,13 +37,32 @@ export async function saldosCC(db: SupabaseClient, ids?: string[]): Promise<Map<
   return res;
 }
 
+/** Descuento en efectivo de cada clienta: 15%, o más si lo que debe incluye productos de Navidad (20%). */
+export async function pctEfectivoClientas(db: SupabaseClient, saldos: Map<string, SaldoCC>, ids: string[]): Promise<Map<string, number>> {
+  const res = new Map<string, number>();
+  if (!ids.length) return res;
+  const { data } = await db.from("ventas").select("cliente_cc_id, creada_en, venta_items(sku, total)")
+    .eq("medio_pago", "cuenta").eq("anulada", false).in("cliente_cc_id", ids).limit(20000);
+  const lineas = new Map<string, { sku: string | null; total: number }[]>();
+  for (const v of (data ?? []) as unknown as { cliente_cc_id: string; creada_en: string; venta_items: { sku: string | null; total: number | string }[] }[]) {
+    const desde = saldos.get(v.cliente_cc_id)?.deudaDesde; // solo las compras de la deuda actual
+    if (!desde || v.creada_en < desde) continue;
+    const l = lineas.get(v.cliente_cc_id) ?? [];
+    for (const i of v.venta_items ?? []) l.push({ sku: i.sku, total: Number(i.total) });
+    lineas.set(v.cliente_cc_id, l);
+  }
+  for (const id of ids) res.set(id, pctEfectivoCC(lineas.get(id) ?? []));
+  return res;
+}
+
 export async function clientesCC(db: SupabaseClient, soloActivas = true) {
   let q = db.from("clientes_cc").select("*").order("nombre");
   if (soloActivas) q = q.eq("activo", true);
   const { data, error } = await q;
   if (error) throw new Error(/clientes_cc/.test(error.message) ? "Falta correr la migración 0026_cuentas_corrientes.sql en Supabase." : error.message);
   const saldos = await saldosCC(db);
-  return (data as ClienteCC[]).map((c) => ({ ...c, limite: Number(c.limite), saldo: saldos.get(c.id) ?? { debe: 0, compras: 0, pagos: 0, ultimaCompra: null, ultimoPago: null, deudaDesde: null } }));
+  const pcts = await pctEfectivoClientas(db, saldos, (data as ClienteCC[]).map((c) => c.id));
+  return (data as ClienteCC[]).map((c) => ({ ...c, pctEfectivo: pcts.get(c.id) ?? 0.15, limite: Number(c.limite), saldo: saldos.get(c.id) ?? { debe: 0, compras: 0, pagos: 0, ultimaCompra: null, ultimoPago: null, deudaDesde: null } }));
 }
 
 /** Movimientos de una clienta con el saldo después de cada uno. */
@@ -82,7 +101,8 @@ export async function registrarPagoCC(db: SupabaseClient, p: { cliente_id: strin
   let descuento = 0;
   if (p.aplicar_descuento) {
     const saldo = (await saldosCC(db, [p.cliente_id])).get(p.cliente_id);
-    const d = calcularDescuentoCC({ monto: montoLista, medio: p.medio, debe: saldo?.debe ?? 0, deudaDesde: saldo?.deudaDesde ?? null, ahora: p.ahora });
+    const pctEfectivo = saldo ? (await pctEfectivoClientas(db, new Map([[p.cliente_id, saldo]]), [p.cliente_id])).get(p.cliente_id) : undefined;
+    const d = calcularDescuentoCC({ monto: montoLista, medio: p.medio, debe: saldo?.debe ?? 0, deudaDesde: saldo?.deudaDesde ?? null, pctEfectivo, ahora: p.ahora });
     if (d.error) throw new Error(d.error);
     descuento = d.descuento;
   }

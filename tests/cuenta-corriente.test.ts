@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { armarVenta, armarVentaCambioCuenta, validarVenta, type CambioEnCurso, type ItemCarrito } from "@/lib/caja";
 import { cruzarPagos, resumenTurno } from "@/lib/cierre";
-import { calcularDescuentoCC } from "@/lib/cc-descuento";
+import { calcularDescuentoCC, pctEfectivoCC } from "@/lib/cc-descuento";
 
 const items: ItemCarrito[] = [
   { producto_id: "11111111-1111-1111-1111-111111111111", barcode: "1", sku: "A", nombre: "Plato", cantidad: 2, lista: 30000, efectivo: 25500 },
@@ -86,5 +86,27 @@ describe("descuento por pagar a tiempo una cuenta corriente", () => {
   });
   it("el descuento se redondea al peso", () => {
     expect(calcularDescuentoCC({ ...base, monto: 33333, medio: "efectivo" }).descuento).toBe(5000); // 4999,95
+  });
+});
+
+describe("descuento en efectivo con productos de Navidad", () => {
+  const hoy = new Date("2026-11-28T15:00:00Z");
+  const base = { debe: 100000, deudaDesde: new Date(hoy.getTime() - 3 * 86400000).toISOString(), ahora: hoy };
+
+  it("sin Navidad es 15%; todo Navidad es 20%", () => {
+    expect(pctEfectivoCC([{ sku: "HA32-GRI", total: 50000 }])).toBe(0.15);
+    expect(pctEfectivoCC([{ sku: "NAV26129917", total: 16000 }, { sku: "nav26500011", total: 6400 }])).toBeCloseTo(0.2, 10);
+    expect(pctEfectivoCC([])).toBe(0.15);
+  });
+  it("mezcla: se pondera por el importe (mitad Navidad = 17,5%)", () => {
+    expect(pctEfectivoCC([{ sku: "NAV26129917", total: 30000 }, { sku: "Cam1109", total: 30000 }])).toBeCloseTo(0.175, 10);
+  });
+  it("el pago en efectivo usa el porcentaje de la cuenta", () => {
+    const r = calcularDescuentoCC({ ...base, monto: 100000, medio: "efectivo", pctEfectivo: 0.2 });
+    expect(r.descuento).toBe(20000);
+    expect(r.cobrado).toBe(80000);
+  });
+  it("transferencia sigue en 10% aunque tenga Navidad", () => {
+    expect(calcularDescuentoCC({ ...base, monto: 100000, medio: "transferencia", pctEfectivo: 0.2 }).descuento).toBe(10000);
   });
 });

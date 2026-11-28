@@ -9,6 +9,6 @@ export async function GET() {
   if (!u || (await perfilDe(u.id)).rol !== "duenio") return NextResponse.json({ error: "no autorizado" }, { status: 403 });
   try {
     const cs = await clientesCC(clienteServidor());
-    return NextResponse.json({ clientes: cs.map((c) => ({ id: c.id, nombre: c.nombre, telefono: c.telefono, limite: c.limite, debe: c.saldo.debe, deudaDesde: c.saldo.deudaDesde })) });
+    return NextResponse.json({ clientes: cs.map((c) => ({ id: c.id, nombre: c.nombre, telefono: c.telefono, limite: c.limite, debe: c.saldo.debe, deudaDesde: c.saldo.deudaDesde, pctEfectivo: c.pctEfectivo })) });
   } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
 }
