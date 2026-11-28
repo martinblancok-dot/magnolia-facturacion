@@ -38,6 +38,7 @@ export function Impreso({ venta, tipo }: { venta: VentaImpresa; tipo: TipoImpres
           <p className="t-centro t-grande">{venta.pagoCC.nombre}</p>
           <p className="t-centro t-enorme">{pesos(venta.total)}</p>
           <p className="fila"><span>Medio</span><span>{venta.pagoCC.medio}</span></p>
+          {venta.pagoCC.descuento ? <p className="fila"><span>Cancela {pesos(venta.pagoCC.cancelado ?? venta.total + venta.pagoCC.descuento)}</span><span>Desc. por pago a tiempo −{pesos(venta.pagoCC.descuento)}</span></p> : null}
           <p className="fila t-negrita"><span>{venta.pagoCC.saldo > 0 ? "Saldo que queda debiendo" : venta.pagoCC.saldo < 0 ? "Saldo a favor" : "Cuenta saldada"}</span><span>{venta.pagoCC.saldo ? pesos(Math.abs(venta.pagoCC.saldo)) : ""}</span></p>
           {venta.pagoCC.registro && <p><b>Recibió:</b> {venta.pagoCC.registro}</p>}
           <p className="t-chico">Comprobante {codigo}</p>

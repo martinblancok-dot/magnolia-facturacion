@@ -6,7 +6,8 @@ import { nombreMedio } from "@/lib/caja";
 import { pesos } from "@/lib/formato";
 import { linkWhatsapp, numeroWhatsapp } from "@/lib/resumen-cierre";
 import { clienteServidor } from "@/lib/supabase/almacen";
-import { fichaCC, MEDIOS_PAGO_CC } from "@/lib/supabase/cuentas";
+import { calcularDescuentoCC, PLAZO_DESCUENTO_DIAS, vencimientoDescuento } from "@/lib/cc-descuento";
+import { fichaCC, MEDIOS_PAGO_CC, saldosCC } from "@/lib/supabase/cuentas";
 import { soloDuenio } from "@/lib/supabase/sesion";
 
 const fecha = (iso: string) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
@@ -22,6 +23,11 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
   const { data: cajas } = await db.from("turnos_caja").select("id, local_id, abierta_en").is("cerrada_en", null).order("abierta_en");
   const local = (n: number | null | undefined) => (n === 2 ? "Beauty" : n === 1 ? "Home" : "");
   const pasada = saldo > c.limite;
+  // descuento por pagar a tiempo: vale hasta 30 días después de que empezó la deuda
+  const deudaDesde = (await saldosCC(db, [id])).get(id)?.deudaDesde ?? null;
+  const vence = saldo > 0.5 ? vencimientoDescuento(deudaDesde) : null;
+  const descuentoVigente = saldo > 0.5 && !calcularDescuentoCC({ monto: saldo, medio: "efectivo", debe: saldo, deudaDesde }).error;
+  const venceTxt = vence?.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 
   // Resumen de cuenta para mandarle por WhatsApp (últimos movimientos)
   const lineas = movimientos.filter((m) => !m.anulado).slice(0, 12).reverse()
@@ -49,7 +55,7 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
       <section className="tarjeta space-y-3">
         <h2 className="font-semibold">Registrar un pago</h2>
         <Formulario accion={pagoClienteCC.bind(null, c.id)} boton="Registrar pago" className="grid gap-3 sm:grid-cols-2">
-          <label><span className="etiqueta">Monto</span><input name="monto" className="campo" inputMode="decimal" required defaultValue={saldo > 0 ? String(Math.round(saldo)) : ""} /></label>
+          <label><span className="etiqueta">Deuda que cancela (precio de lista)</span><input name="monto" className="campo" inputMode="decimal" required defaultValue={saldo > 0 ? String(Math.round(saldo)) : ""} /></label>
           <label><span className="etiqueta">Cómo pagó</span>
             <select name="medio" className="campo" defaultValue="efectivo">{MEDIOS_PAGO_CC.map((m) => <option key={m} value={m}>{nombreMedio(m)}</option>)}</select></label>
           <label><span className="etiqueta">Si fue en efectivo, ¿entra a una caja?</span>
@@ -58,6 +64,13 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
               {(cajas ?? []).map((t) => <option key={t.id} value={t.id}>Caja abierta de {local(t.local_id)}</option>)}
             </select></label>
           <label><span className="etiqueta">Nota (opcional)</span><input name="nota" className="campo" placeholder="Ej: pagó la mitad" /></label>
+          <label className="flex items-start gap-2 sm:col-span-2">
+            <input type="checkbox" name="descuento" className="mt-1" defaultChecked={descuentoVigente} disabled={!descuentoVigente} />
+            <span className="text-sm"><b>Aplicar el descuento por pagar a tiempo</b>
+              <span className="block text-xs text-suave">{descuentoVigente
+                ? `Vale hasta el ${venceTxt} (${PLAZO_DESCUENTO_DIAS} días desde que empezó la deuda). Efectivo 15% · transferencia, débito o crédito en un pago 10%. En cuotas no hay descuento. Entra a la caja solo lo que cobrás; la deuda baja por el monto completo.`
+                : saldo > 0.5 ? `Ya pasaron los ${PLAZO_DESCUENTO_DIAS} días: se cobra a precio de lista.` : "La cuenta no tiene deuda."}</span></span>
+          </label>
         </Formulario>
         <p className="ayuda">Si paga por transferencia, cuando llega a Mercado Pago el sistema la reconoce y la pasa a &quot;Por facturar&quot;.</p>
         <div className="flex flex-wrap gap-2">
@@ -78,6 +91,7 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
                       <span className="block text-sm text-suave">{fecha(m.fecha)}{m.local_id ? ` · ${local(m.local_id)}` : ""}{m.medio ? ` · ${nombreMedio(m.medio)}` : ""}</span></span>
                     <span className="text-right tabular-nums">
                       <b className={m.monto < 0 ? "text-green-700" : ""}>{m.monto < 0 ? "−" : "+"}{pesos(Math.abs(m.monto))}</b>
+                      {m.tipo === "pago" && (m.descuento ?? 0) > 0 && <span className="block text-xs text-suave">cobrado {pesos(m.cobrado ?? 0)} + descuento {pesos(m.descuento ?? 0)}</span>}
                       <span className="block text-xs text-suave">saldo {pesos(m.saldo)}</span>
                     </span>
                   </summary>
