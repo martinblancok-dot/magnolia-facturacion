@@ -17,6 +17,7 @@ import {
 import { encolar, guardar, guardarVenta, leer, outbox, ventasPendientes, type Apertura, type TurnoLocal } from "@/lib/caja-local";
 import { DENOMINACIONES, totalBilletes } from "@/lib/cierre";
 import { guardarTurno, subirTodo, turnoDeEstaCompu } from "@/lib/caja-sync";
+import { calcularDescuentoCC, vencimientoDescuento } from "@/lib/cc-descuento";
 import { codigoVenta, type VentaImpresa } from "@/lib/impresion";
 import { BotonTicketsCambio, useImpresion } from "../impreso";
 import { BotonCamara, EscanerCamara } from "../escaner";
@@ -43,7 +44,7 @@ interface Carrito {
   dividir?: { monto: string; resto: MedioPago } | null; // pago en dos medios
   cc?: ClienteCaja | null; // venta a cuenta corriente: la clienta
 }
-type ClienteCaja = { id: string; nombre: string; telefono?: string | null; limite: number; debe: number };
+type ClienteCaja = { id: string; nombre: string; telefono?: string | null; limite: number; debe: number; deudaDesde?: string | null; pctEfectivo?: number };
 const carritoNuevo = (): Carrito => ({ id: crypto.randomUUID(), items: [], medio: "efectivo", pagaCon: "", modoGc: false, montoGc: "", gc: null, codigoGc: "", medioResto: "efectivo" });
 const vacio = (c: Carrito) => c.items.length === 0 && !c.modoGc && !c.gc && !c.cambio;
 
@@ -109,7 +110,7 @@ export function Caja() {
   // Cuentas corrientes (solo dueños): clientas para elegir y el cobro de una cuenta
   const [clientesCC, setClientesCC] = useState<ClienteCaja[] | null>(null);
   const [buscaCC, setBuscaCC] = useState("");
-  const [pagoCC, setPagoCC] = useState<null | { cliente: ClienteCaja | null; monto: string; medio: string; constancia: boolean; enviando?: boolean }>(null);
+  const [pagoCC, setPagoCC] = useState<null | { cliente: ClienteCaja | null; monto: string; medio: string; constancia: boolean; descuento: boolean; enviando?: boolean }>(null);
 
   // ---- Ventas abiertas (pestañas). Se guardan en la compu por si se recarga la página.
   const [carritos, setCarritos] = useState<Carrito[]>(() => [carritoNuevo()]);
@@ -666,16 +667,17 @@ export function Caja() {
     const monto = Number(pagoCC.monto.replace(/\./g, "").replace(",", ".")) || 0;
     if (!(monto > 0)) { setAviso({ ok: false, texto: "Poné cuánto paga." }); return; }
     setPagoCC({ ...pagoCC, enviando: true });
+    const conDescuento = pagoCC.descuento && !calcularDescuentoCC({ monto, medio: pagoCC.medio, debe: pagoCC.cliente.debe, deudaDesde: pagoCC.cliente.deudaDesde ?? null, pctEfectivo: pagoCC.cliente.pctEfectivo }).error;
     try {
       await subir(); // que el servidor ya tenga esta caja, así el efectivo entra en el arqueo
       const r = await fetch("/api/cc/pagos", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cliente_id: pagoCC.cliente.id, monto, medio: pagoCC.medio, turno_id: turno.id }) });
+        body: JSON.stringify({ cliente_id: pagoCC.cliente.id, monto, medio: pagoCC.medio, turno_id: turno.id, aplicar_descuento: conDescuento }) });
       const d = await r.json();
       if (!r.ok) { setAviso({ ok: false, texto: d.error ?? "No se pudo registrar el pago." }); setPagoCC({ ...pagoCC, enviando: false }); return; }
-      if (pagoCC.constancia) imprimir({ id: d.id, local_id: turno.local_id, creada_en: new Date().toISOString(), medio: nombreMedio(pagoCC.medio as MedioPago), total: monto, items: [],
-        pagoCC: { nombre: d.cliente, medio: nombreMedio(pagoCC.medio as MedioPago), saldo: d.saldo, registro: miNombre } }, "constancia");
+      if (pagoCC.constancia) imprimir({ id: d.id, local_id: turno.local_id, creada_en: new Date().toISOString(), medio: nombreMedio(pagoCC.medio as MedioPago), total: d.cobrado ?? monto, items: [],
+        pagoCC: { nombre: d.cliente, medio: nombreMedio(pagoCC.medio as MedioPago), saldo: d.saldo, registro: miNombre, descuento: d.descuento > 0 ? d.descuento : undefined, cancelado: d.descuento > 0 ? d.cancelado : undefined } }, "constancia");
       const noEntro = pagoCC.medio === "efectivo" && !d.entroACaja;
-      setAviso({ ok: !noEntro, texto: `Pago de ${d.cliente} por ${pesos(monto)} anotado. ${d.saldo > 0 ? `Le queda debiendo ${pesos(d.saldo)}.` : d.saldo < 0 ? `Le queda ${pesos(-d.saldo)} a favor.` : "La cuenta quedó en cero."}${noEntro ? " ⚠ El efectivo no se sumó a esta caja: anotalo como ingreso." : ""}` });
+      setAviso({ ok: !noEntro, texto: `Pago de ${d.cliente} por ${pesos(d.cobrado ?? monto)} anotado${d.descuento > 0 ? ` (cancela ${pesos(d.cancelado)} con ${pesos(d.descuento)} de descuento)` : ""}. ${d.saldo > 0 ? `Le queda debiendo ${pesos(d.saldo)}.` : d.saldo < 0 ? `Le queda ${pesos(-d.saldo)} a favor.` : "La cuenta quedó en cero."}${noEntro ? " ⚠ El efectivo no se sumó a esta caja: anotalo como ingreso." : ""}` });
       setPagoCC(null);
       cargarClientesCC();
     } catch {
@@ -852,7 +854,7 @@ export function Caja() {
             ? <span className="rounded-full bg-marca-claro px-2.5 py-1 font-semibold text-marca">{pendientes} sin subir</span>
             : estado === "conectado" && <span className="rounded-full bg-green-50 px-2.5 py-1 font-semibold text-green-800">✓ Al día</span>}
         </span>
-        {soyDuenio && <button className="boton-borde !border-linea !px-3 !text-tinta" onClick={() => { setPagoCC((x) => (x ? null : { cliente: null, monto: "", medio: "efectivo", constancia: true })); setBuscaCC(""); if (!clientesCC) cargarClientesCC(); }}>
+        {soyDuenio && <button className="boton-borde !border-linea !px-3 !text-tinta" onClick={() => { setPagoCC((x) => (x ? null : { cliente: null, monto: "", medio: "efectivo", constancia: true, descuento: true })); setBuscaCC(""); if (!clientesCC) cargarClientesCC(); }}>
           <span className="sm:hidden">Cuentas</span><span className="hidden sm:inline">Cobrar cuenta</span></button>}
         <button className="boton-borde !border-linea !px-3 !text-tinta" onClick={() => setMovForm((x) => !x)}><span className="sm:hidden">Retiro</span><span className="hidden sm:inline">Retiro / gasto</span></button>
         <Link href={`/caja/cierre?turno=${turno.id}`} className="boton-borde !px-3"><span className="sm:hidden">Cerrar</span><span className="hidden sm:inline">Cerrar caja</span></Link>
@@ -886,7 +888,7 @@ export function Caja() {
         <div className="space-y-2 border-b border-linea bg-marca-claro px-4 py-3">
           <p className="text-sm font-semibold">📒 Cobrar una cuenta corriente</p>
           {!pagoCC.cliente ? (
-            <ElegirClienta clientes={clientesCC} busca={buscaCC} setBusca={setBuscaCC} onElegir={(cl) => setPagoCC({ ...pagoCC, cliente: cl, monto: cl.debe > 0 ? String(cl.debe) : "" })} />
+            <ElegirClienta clientes={clientesCC} busca={buscaCC} setBusca={setBuscaCC} onElegir={(cl) => setPagoCC({ ...pagoCC, cliente: cl, monto: cl.debe > 0 ? String(cl.debe) : "", descuento: true })} />
           ) : (
             <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); registrarPagoCC(); }}>
               <p className="basis-full text-sm"><b>{pagoCC.cliente.nombre}</b> · debe <b>{pesos(pagoCC.cliente.debe)}</b>{" "}
@@ -897,6 +899,20 @@ export function Caja() {
                 <select className="campo" value={pagoCC.medio} onChange={(e) => setPagoCC({ ...pagoCC, medio: e.target.value })}>
                   {(["efectivo", "transferencia", "debito", "credito", "cuotas", "qr"] as const).map((m) => <option key={m} value={m}>{nombreMedio(m)}</option>)}
                 </select></label>
+              {(() => {
+                const m = Number(pagoCC.monto.replace(/\./g, "").replace(",", ".")) || 0;
+                const d = calcularDescuentoCC({ monto: m, medio: pagoCC.medio, debe: pagoCC.cliente.debe, deudaDesde: pagoCC.cliente.deudaDesde ?? null, pctEfectivo: pagoCC.cliente.pctEfectivo });
+                const vence = vencimientoDescuento(pagoCC.cliente.deudaDesde ?? null);
+                return (
+                  <label className="flex basis-full items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-1" checked={pagoCC.descuento && !d.error} disabled={!!d.error} onChange={(e) => setPagoCC({ ...pagoCC, descuento: e.target.checked })} />
+                    <span><b>Descuento por pagar a tiempo</b>{" "}
+                      {!d.error && pagoCC.descuento ? <span>· cancela {pesos(m)}, <b>cobrás {pesos(d.cobrado)}</b> (−{pesos(d.descuento)})</span>
+                        : !d.error ? <span className="text-suave">· sin descuento: cobrás {pesos(m)}</span> : null}
+                      <span className="block text-xs text-suave">{d.error ?? `Vale hasta el ${vence?.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })}. Solo vos y Sofi lo aplican.`}</span></span>
+                  </label>
+                );
+              })()}
               <label className="flex items-center gap-1.5 self-center text-sm"><input type="checkbox" checked={pagoCC.constancia} onChange={(e) => setPagoCC({ ...pagoCC, constancia: e.target.checked })} /> Imprimir constancia</label>
               <button className="boton" disabled={pagoCC.enviando}>{pagoCC.enviando ? "Anotando…" : "Anotar pago"}</button>
               <button type="button" className="text-sm text-suave underline" onClick={() => setPagoCC(null)}>Cancelar</button>

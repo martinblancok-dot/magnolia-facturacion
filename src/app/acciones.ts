@@ -17,6 +17,7 @@ import { almacenSupabase, clienteServidor, conciliarUsuario, guardarCobros, trae
 import { numeroWhatsapp } from "@/lib/resumen-cierre";
 import { enviarMail, leerConfigAviso } from "@/lib/supabase/aviso-cierre";
 import { calcularCierre, confirmarTransferenciasConCaja } from "@/lib/supabase/turnos";
+import { pctDescuentoCC } from "@/lib/cc-descuento";
 import { anularPagoCC, registrarPagoCC, saldosCC } from "@/lib/supabase/cuentas";
 import { URL_SISTEMA, borrarCredencialesTN, leerCredencialesTN } from "@/lib/tiendanube";
 import { sincronizarTienda } from "@/lib/tiendanube-sync";
@@ -798,9 +799,11 @@ export async function pagoClienteCC(clienteId: string, _antes: Mensaje | null, f
     const r = await registrarPagoCC(clienteServidor(), {
       cliente_id: clienteId, monto: Number(String(form.get("monto") ?? "").replace(/\./g, "").replace(",", ".")),
       medio: String(form.get("medio") ?? ""), turno_id: String(form.get("turno_id") ?? "") || null, nota: String(form.get("nota") ?? "") || null, usuario_id: u.id,
+      aplicar_descuento: form.get("descuento") === "on" && pctDescuentoCC(String(form.get("medio") ?? "")) > 0,
     });
     revalidatePath("/cuentas"); revalidatePath(`/cuentas/${clienteId}`);
-    return { ok: true, texto: `Pago registrado${r.entroACaja ? " (sumado a la caja)" : ""}. Ahora debe ${r.saldo.toLocaleString("es-AR", { style: "currency", currency: "ARS" })}.` };
+    const pesosAR = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS" });
+    return { ok: true, texto: `Pago registrado${r.descuento > 0 ? `: cancela ${pesosAR(r.cancelado)}, cobrás ${pesosAR(r.cobrado)} (descuento ${pesosAR(r.descuento)})` : ""}${r.entroACaja ? " (sumado a la caja)" : ""}. Ahora debe ${r.saldo.toLocaleString("es-AR", { style: "currency", currency: "ARS" })}.` };
   } catch (e) { return { ok: false, texto: (e as Error).message }; }
 }
 
