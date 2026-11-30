@@ -1,11 +1,12 @@
 // Consulta del padrón de ARCA con la cuenta que factura el efectivo (la de Martín).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { consultarPersona, SERVICIO_PADRON, type PersonaPadron } from "../arca/padron";
+import { consultarPersona, consultarPorDni, SERVICIO_PADRON, type PersonaPadron } from "../arca/padron";
 import { pedirTicket, type Ticket } from "../arca/wsaa";
 import type { Ambiente } from "../arca/config";
 import { descifrar } from "../secretos";
 
-export async function buscarCuit(db: SupabaseClient, cuit: string, usuarioSesionId: string): Promise<PersonaPadron> {
+/** Busca por CUIT (11 números) o por DNI (7 u 8 números). */
+export async function buscarCuit(db: SupabaseClient, documento: string, usuarioSesionId: string): Promise<PersonaPadron> {
   const { data: aj } = await db.from("ajustes").select("valor").eq("clave", "emisor_efectivo").maybeSingle();
   const usuarioId = aj?.valor ?? usuarioSesionId;
   const [{ data: e }, { data: s }] = await Promise.all([
@@ -25,5 +26,9 @@ export async function buscarCuit(db: SupabaseClient, cuit: string, usuarioSesion
     ticket = await pedirTicket(ambiente, descifrar(cert), descifrar(s.clave_privada), SERVICIO_PADRON);
     await db.from("tickets_arca").upsert({ usuario_id: usuarioId, ambiente: claveTicket, ...ticket });
   }
-  return consultarPersona(ambiente, { cuit: e.cuit, token: ticket.token, sign: ticket.sign }, cuit);
+  const cred = { cuit: e.cuit, token: ticket.token, sign: ticket.sign };
+  if (documento.length === 11) return consultarPersona(ambiente, cred, documento);
+  const p = await consultarPorDni(ambiente, cred, documento);
+  if (!p) throw new Error("No encontré una persona única con ese DNI en ARCA.");
+  return { ...p, condIva: 5 }; // con DNI la factura va como consumidor final
 }
