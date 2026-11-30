@@ -6,6 +6,7 @@ import { ElegirColor } from "@/app/elegir-color";
 import type { ColorCaja, VariantesCaja } from "@/lib/variantes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PedidosWeb } from "./pedidos-web";
+import { BotonFacturar } from "./facturar";
 import { Miniatura } from "../miniatura";
 import { clave, esPrueba, paramPrueba } from "@/lib/modo-prueba";
 import type { PedidoCaja } from "@/lib/tiendanube-pedidos";
@@ -107,6 +108,7 @@ export function Caja() {
   // Descuento manual
   const [descForm, setDescForm] = useState<null | { tipo: "pct" | "monto"; valor: string; motivo: string; pedido?: string; estado?: string }>(null);
   const [soyDuenio, setSoyDuenio] = useState(false);
+  const [ultimoPagoCC, setUltimoPagoCC] = useState<{ id: string; cliente: string } | null>(null);
   // Cuentas corrientes (solo dueños): clientas para elegir y el cobro de una cuenta
   const [clientesCC, setClientesCC] = useState<ClienteCaja[] | null>(null);
   const [buscaCC, setBuscaCC] = useState("");
@@ -679,6 +681,7 @@ export function Caja() {
       const noEntro = pagoCC.medio === "efectivo" && !d.entroACaja;
       setAviso({ ok: !noEntro, texto: `Pago de ${d.cliente} por ${pesos(d.cobrado ?? monto)} anotado${d.descuento > 0 ? ` (cancela ${pesos(d.cancelado)} con ${pesos(d.descuento)} de descuento)` : ""}. ${d.saldo > 0 ? `Le queda debiendo ${pesos(d.saldo)}.` : d.saldo < 0 ? `Le queda ${pesos(-d.saldo)} a favor.` : "La cuenta quedó en cero."}${noEntro ? " ⚠ El efectivo no se sumó a esta caja: anotalo como ingreso." : ""}` });
       setPagoCC(null);
+      setUltimoPagoCC({ id: d.id, cliente: d.cliente });
       cargarClientesCC();
     } catch {
       setAviso({ ok: false, texto: "Sin internet no se pueden cobrar cuentas corrientes." });
@@ -1184,6 +1187,7 @@ export function Caja() {
                     ? <button className="rounded-lg border border-green-300 bg-white px-2 py-1 text-xs font-semibold" onClick={() => { imprimir(ultima, "giftcard"); volverAlLector(); }}>Imprimir gift card</button>
                     : <>
                         <button className="rounded-lg border border-green-300 bg-white px-2 py-1 text-xs font-semibold" onClick={() => { imprimir(ultima, "recibo"); volverAlLector(); }}>Recibo X</button>
+                        {soyDuenio && !ultima.cambio && !ultima.cuenta && <BotonFacturar chico ventaId={ultima.id} />}
                         <BotonTicketsCambio chico onImprimir={(n) => { imprimir(ultima, "cambio", n); volverAlLector(); }} />
                       </>}
                   <button aria-label="Cerrar" className="px-1 text-lg leading-none text-green-900/60 hover:text-green-900" onClick={() => setUltima(null)}>×</button>
@@ -1394,6 +1398,13 @@ export function Caja() {
             )}
 
             {aviso && <p className={`rounded-xl px-3 py-2 text-sm ${aviso.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>{aviso.texto}</p>}
+            {soyDuenio && ultimoPagoCC && (
+              <div className="flex items-center gap-2 rounded-xl border border-linea px-3 py-2 text-sm">
+                <span className="flex-1">Pago de {ultimoPagoCC.cliente}</span>
+                <BotonFacturar chico ccPagoId={ultimoPagoCC.id} />
+                <button aria-label="Cerrar" className="px-1 text-lg leading-none text-suave" onClick={() => setUltimoPagoCC(null)}>×</button>
+              </div>
+            )}
 
             {ultima && !hayCarrito && (
               <div className="space-y-3 rounded-xl border border-green-200 bg-green-50 p-4">
@@ -1424,6 +1435,7 @@ export function Caja() {
                 )}
                 <div className="flex flex-wrap gap-2">
                   <button className="boton-borde flex-1 justify-center" onClick={() => { imprimir(ultima, "recibo"); volverAlLector(); }}>Recibo X</button>
+                  {soyDuenio && !ultima.cambio && !ultima.cuenta && !ultima.giftcard_nueva && <BotonFacturar ventaId={ultima.id} />}
                   {!ultima.giftcard_nueva && <BotonTicketsCambio onImprimir={(n) => { imprimir(ultima, "cambio", n); volverAlLector(); }} />}
                 </div>
                 <label className="flex items-center justify-between gap-2 text-xs text-suave">Papel de la impresora

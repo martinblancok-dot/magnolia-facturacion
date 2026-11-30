@@ -9,6 +9,9 @@ import { usuarioConRol } from "@/lib/supabase/sesion";
 import { codigoVenta, rangoCodigo, venceCambio } from "@/lib/impresion";
 import { Reimprimir } from "./reimprimir";
 import { DiaSelector } from "../../dia-selector";
+import { BotonFacturar } from "@/app/caja/facturar";
+import { motivoNoFacturable } from "@/lib/factura-caja";
+import { numeroFactura } from "@/lib/formato";
 
 type Venta = {
   id: string; numero: number; local_id: number; creada_en: string; medio_pago: string; total: number; total_lista: number;
@@ -93,6 +96,14 @@ export default async function Ventas({ searchParams }: { searchParams: Promise<{
   const conGc = primera.error ? null : conPagos && !conPagos.error ? conPagos : await consulta(BASE + PEDIDOS + ", giftcard_id, giftcard_monto");
   const { data } = conGc && !conGc.error ? conGc : primera.error ? await consulta(BASE) : primera;
   const ventas = (data ?? []) as unknown as Venta[];
+  // Facturas ya emitidas desde la caja (solo las ven Martín y Sofi). Si todavía no se corrió la migración 0037, no hay ninguna.
+  const facturadas = new Map<string, { id: string; punto_venta: number; numero: number }>();
+  if (duenio) {
+    for (let i = 0; i < ventas.length; i += 150) {
+      const { data: fs } = await db.from("facturas").select("id, venta_id, punto_venta, numero").in("venta_id", ventas.slice(i, i + 150).map((v) => v.id));
+      for (const f of fs ?? []) if (f.venta_id) facturadas.set(f.venta_id, f);
+    }
+  }
   const palabras = producto ? producto.texto.toLowerCase().split(/\s+/) : [];
   const coincide = (i: { nombre: string; sku: string | null }) => !!producto && (palabras.every((w) => i.nombre.toLowerCase().includes(w)) || i.sku?.toLowerCase() === producto.texto.toLowerCase());
   const pendientes = ((pendientesQ.data ?? []) as unknown as Venta[]);
@@ -241,6 +252,9 @@ export default async function Ventas({ searchParams }: { searchParams: Promise<{
                             total: Number(v.total), paga_con: v.paga_con == null ? null : Number(v.paga_con),
                             items: [...v.venta_items].sort((a, b) => a.n - b.n).map((i) => ({ nombre: i.nombre, cantidad: Number(i.cantidad), precio_unitario: Number(i.precio_unitario), total: Number(i.total) })) }} />
                           {duenio && <BotonAccion accion={anularVenta.bind(null, v.id)} texto="Anular venta" borde />}
+                          {duenio && !verPrueba && (facturadas.has(v.id)
+                            ? <a className="boton-borde !px-3 !py-1.5 text-sm" href={`/facturas/${facturadas.get(v.id)!.id}/pdf`} target="_blank" rel="noreferrer">Factura {numeroFactura(facturadas.get(v.id)!.punto_venta, facturadas.get(v.id)!.numero)} · ver</a>
+                            : !motivoNoFacturable({ medio_pago: v.medio_pago, total: v.total, pagos: v.pagos }) && <BotonFacturar ventaId={v.id} />)}
                         </div>}
                         {v.anulacion_pedida_en ? (
                           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">

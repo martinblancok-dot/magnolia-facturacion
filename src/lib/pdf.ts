@@ -6,7 +6,12 @@ import { fechaCorta, numeroFactura, pesos } from "./formato";
 export interface DatosPDF {
   emisor: { nombre: string; cuit: string; domicilio?: string | null; ingresosBrutos?: string | null; inicioActividades?: string | null };
   factura: { puntoVenta: number; numero: number; fecha: string; importe: number; cae: string; caeVence: string; ambiente: string };
+  /** Cliente (si no viene, consumidor final) y detalle de lo vendido (si no viene, una línea única). */
+  receptor?: { docTipo?: number | null; docNro?: string | null; nombre?: string | null; condIva?: number | null } | null;
+  detalle?: { nombre: string; cantidad: number; precio_unitario: number; total: number }[] | null;
 }
+
+const COND_IVA: Record<number, string> = { 5: "Consumidor Final", 1: "IVA Responsable Inscripto", 6: "Responsable Monotributo", 4: "IVA Sujeto Exento" };
 
 const cuitConGuiones = (c: string) => `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}`;
 
@@ -15,7 +20,7 @@ export function urlQR(d: DatosPDF): string {
   const datos = {
     ver: 1, fecha: d.factura.fecha, cuit: Number(d.emisor.cuit), ptoVta: d.factura.puntoVenta, tipoCmp: 11,
     nroCmp: d.factura.numero, importe: Number(d.factura.importe.toFixed(2)), moneda: "PES", ctz: 1,
-    tipoDocRec: 99, nroDocRec: 0, tipoCodAut: "E", codAut: Number(d.factura.cae),
+    tipoDocRec: d.receptor?.docTipo ?? 99, nroDocRec: Number(d.receptor?.docNro ?? 0), tipoCodAut: "E", codAut: Number(d.factura.cae),
   };
   return `https://www.afip.gob.ar/fe/qr/?p=${Buffer.from(JSON.stringify(datos)).toString("base64")}`;
 }
@@ -49,20 +54,34 @@ export async function generarPDF(d: DatosPDF): Promise<Uint8Array> {
   if (d.emisor.inicioActividades) t(`Inicio de actividades: ${fechaCorta(d.emisor.inicioActividades)}`, 340, 699, 9);
 
   // Receptor
-  t("Cliente: Consumidor Final", 52, 665, 10, negrita);
-  t("Condición frente al IVA: Consumidor Final", 52, 650, 9);
+  const rec = d.receptor;
+  const docEtiqueta = rec?.docTipo === 80 ? `CUIT: ${cuitConGuiones(rec.docNro ?? "")}` : rec?.docTipo === 96 ? `DNI: ${rec.docNro}` : "";
+  t(`Cliente: ${(rec?.nombre || "Consumidor Final").replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "")}${docEtiqueta ? `   ${docEtiqueta}` : ""}`, 52, 665, 10, negrita);
+  t(`Condición frente al IVA: ${COND_IVA[rec?.condIva ?? 5] ?? "Consumidor Final"}`, 52, 650, 9);
   t("Condición de venta: Contado", 340, 650, 9);
   linea(635);
 
   // Detalle
   t("Descripción", 52, 615, 9, negrita);
-  t("Cant.", 380, 615, 9, negrita);
-  t("Importe", 490, 615, 9, negrita);
+  t("Cant.", 330, 615, 9, negrita);
+  t("Precio unit.", 390, 615, 9, negrita);
+  t("Importe", 500, 615, 9, negrita);
   linea(607);
-  t("Venta de mercadería", 52, 590, 10);
-  t("1", 388, 590, 10);
   const imp = pesos(d.factura.importe);
-  t(imp, 545 - normal.widthOfTextAtSize(imp, 10), 590, 10);
+  const derecha = (txt: string, x: number, y: number, tam = 9) => t(txt, x - normal.widthOfTextAtSize(txt, tam), y, tam);
+  const lineas = d.detalle?.length ? d.detalle : [{ nombre: "Venta de mercadería", cantidad: 1, precio_unitario: d.factura.importe, total: d.factura.importe }];
+  const MAX = 30; // renglones que entran en la hoja; si hay más se resume el resto
+  const mostrar = lineas.length > MAX ? [...lineas.slice(0, MAX - 1), { nombre: `Otros ${lineas.length - MAX + 1} ítems`, cantidad: 1, precio_unitario: lineas.slice(MAX - 1).reduce((s2, l) => s2 + l.total, 0), total: lineas.slice(MAX - 1).reduce((s2, l) => s2 + l.total, 0) }] : lineas;
+  let y = 592;
+  for (const l of mostrar) {
+    let nombre = l.nombre.replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "");
+    while (nombre.length > 1 && normal.widthOfTextAtSize(nombre, 9) > 265) nombre = nombre.slice(0, -1);
+    t(nombre, 52, y, 9);
+    derecha(Number.isInteger(l.cantidad) ? String(l.cantidad) : String(l.cantidad).replace(".", ","), 365, y);
+    derecha(pesos(l.precio_unitario), 470, y);
+    derecha(pesos(l.total), 545, y);
+    y -= 12.5;
+  }
   linea(200);
   const total = `TOTAL: ${imp}`;
   t(total, 545 - negrita.widthOfTextAtSize(total, 13), 178, 13, negrita);

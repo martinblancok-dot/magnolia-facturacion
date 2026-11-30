@@ -25,6 +25,7 @@ export interface PedidoFactura {
   importe: number; // total en pesos
   docTipo?: number; // 99 = sin identificar, 96 = DNI, 80 = CUIT
   docNro?: string;
+  condicionIva?: number; // condición del cliente frente al IVA (5 = consumidor final)
 }
 
 export interface ResultadoFactura {
@@ -67,7 +68,7 @@ export function xmlSolicitarCAE(c: Credenciales, p: PedidoFactura): string {
     `<ar:ImpTotal>${total}</ar:ImpTotal><ar:ImpTotConc>0</ar:ImpTotConc><ar:ImpNeto>${total}</ar:ImpNeto>` +
     `<ar:ImpOpEx>0</ar:ImpOpEx><ar:ImpTrib>0</ar:ImpTrib><ar:ImpIVA>0</ar:ImpIVA>` +
     `<ar:MonId>PES</ar:MonId><ar:MonCotiz>1</ar:MonCotiz>` +
-    `<ar:CondicionIVAReceptorId>${COND_IVA_CONSUMIDOR_FINAL}</ar:CondicionIVAReceptorId>` +
+    `<ar:CondicionIVAReceptorId>${p.condicionIva ?? COND_IVA_CONSUMIDOR_FINAL}</ar:CondicionIVAReceptorId>` +
     `</ar:FECAEDetRequest></ar:FeDetReq></ar:FeCAEReq></ar:FECAESolicitar>`
   );
 }
