@@ -48,7 +48,7 @@ export interface Resumen {
   errores: string[];
 }
 
-async function obtenerTicket(e: Emisor, almacen: Almacen, arca: ServicioARCA, ahora: Date): Promise<Ticket> {
+export async function obtenerTicket(e: Emisor, almacen: Almacen, arca: ServicioARCA, ahora: Date): Promise<Ticket> {
   const guardado = await almacen.ticketGuardado(e.usuarioId, e.ambiente);
   // Reusar si le quedan más de 10 minutos (ARCA no deja pedir otro mientras siga vigente)
   if (guardado && new Date(guardado.vence).getTime() - ahora.getTime() > 10 * 60_000) return guardado;

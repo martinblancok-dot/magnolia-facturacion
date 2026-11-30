@@ -1,0 +1,73 @@
+"use client";
+// Botón "Facturar" de una venta o de un pago de cuenta corriente. Solo se muestra a Martín y Sofi.
+// Nunca factura solo: abre un cuadro para poner el cliente (o dejar consumidor final) y recién ahí pide la factura.
+import { useState } from "react";
+import { pesos } from "@/lib/formato";
+
+interface Hecha { facturaId: string; numero: string; importe: number; emisor: string; ambiente: string }
+
+export function BotonFacturar({ ventaId, ccPagoId, chico }: { ventaId?: string; ccPagoId?: string; chico?: boolean }) {
+  const [abierto, setAbierto] = useState(false);
+  const [doc, setDoc] = useState("");
+  const [nombre, setNombre] = useState("");
+  const [cond, setCond] = useState(5);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hecha, setHecha] = useState<Hecha | null>(null);
+  const esCuit = doc.replace(/\D/g, "").length === 11;
+
+  const facturar = async () => {
+    setEnviando(true); setError(null);
+    try {
+      const r = await fetch("/api/facturar", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ venta_id: ventaId, cc_pago_id: ccPagoId, documento: doc, nombre, condicion_iva: esCuit ? cond : undefined }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) setError(d.error ?? "No se pudo facturar.");
+      else setHecha(d as Hecha);
+    } catch { setError("Sin internet no se puede facturar. Probá de nuevo cuando vuelva."); }
+    setEnviando(false);
+  };
+
+  return (
+    <>
+      <button type="button" className={chico ? "rounded-lg border border-green-300 bg-white px-2 py-1 text-xs font-semibold" : "boton-borde flex-1 justify-center"} onClick={() => setAbierto(true)}>Facturar</button>
+      {abierto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-4 shadow-xl">
+            {hecha ? (
+              <>
+                <h3 className="text-lg font-semibold">✓ Factura {hecha.numero}</h3>
+                <p className="text-sm">{pesos(hecha.importe)} · emitida con la cuenta de {hecha.emisor}{hecha.ambiente !== "produccion" ? " (modo prueba, sin validez)" : ""}.</p>
+                <a className="boton w-full justify-center" href={`/facturas/${hecha.facturaId}/pdf`} target="_blank" rel="noreferrer">Ver / imprimir factura</a>
+                <button className="boton-borde w-full justify-center" onClick={() => setAbierto(false)}>Cerrar</button>
+              </>
+            ) : (
+              <>
+                <h3 className="text-lg font-semibold">Facturar (Factura C)</h3>
+                <p className="text-xs text-suave">Dejá el CUIT/DNI vacío para consumidor final. La factura lleva el detalle de lo vendido con el precio de cada producto.</p>
+                <label className="block text-sm">CUIT o DNI del cliente (opcional)
+                  <input className="campo mt-1" inputMode="numeric" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="Consumidor final" /></label>
+                {doc.trim() !== "" && (
+                  <label className="block text-sm">Nombre o razón social
+                    <input className="campo mt-1" value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
+                )}
+                {esCuit && (
+                  <label className="block text-sm">Condición frente al IVA
+                    <select className="campo mt-1" value={cond} onChange={(e) => setCond(Number(e.target.value))}>
+                      <option value={5}>Consumidor Final</option><option value={6}>Responsable Monotributo</option>
+                      <option value={1}>IVA Responsable Inscripto</option><option value={4}>IVA Sujeto Exento</option>
+                    </select></label>
+                )}
+                {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+                <div className="flex gap-2">
+                  <button className="boton flex-1 justify-center" disabled={enviando} onClick={facturar}>{enviando ? "Facturando…" : "Facturar"}</button>
+                  <button className="boton-borde justify-center" disabled={enviando} onClick={() => { setAbierto(false); setError(null); }}>Cancelar</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
