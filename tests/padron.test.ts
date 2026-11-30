@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { leerPersona, xmlGetPersona } from "../src/lib/arca/padron";
+import { cuilesPosibles, leerPersona, xmlGetPersona } from "../src/lib/arca/padron";
+import { cuitValido } from "../src/lib/factura-caja";
 
 const resp = (personaReturn: Record<string, unknown>) => ({ getPersona_v2Response: { personaReturn } });
 
