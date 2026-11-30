@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { leerPersona, xmlGetPersona } from "../src/lib/arca/padron";
+
+const resp = (personaReturn: Record<string, unknown>) => ({ getPersona_v2Response: { personaReturn } });
+
+describe("padrón de ARCA", () => {
+  it("empresa con IVA: razón social y responsable inscripto", () => {
+    const p = leerPersona(resp({ datosGenerales: { razonSocial: "EMPRESA SA", tipoPersona: "JURIDICA" }, datosRegimenGeneral: { impuesto: [{ idImpuesto: "30" }, { idImpuesto: "10" }] } }));
+    expect(p).toEqual({ nombre: "EMPRESA SA", condIva: 1, tipo: "JURIDICA" });
+  });
+  it("persona con monotributo: apellido y nombre", () => {
+    const p = leerPersona(resp({ datosGenerales: { apellido: "LOPEZ", nombre: "ANA", tipoPersona: "FISICA" }, datosMonotributo: { impuesto: { idImpuesto: "20" } } }));
+    expect(p).toMatchObject({ nombre: "LOPEZ ANA", condIva: 6 });
+  });
+  it("persona sin IVA ni monotributo es consumidor final; IVA exento se reconoce", () => {
+    expect(leerPersona(resp({ datosGenerales: { apellido: "PEREZ", nombre: "JUAN" } })).condIva).toBe(5);
+    expect(leerPersona(resp({ datosGenerales: { razonSocial: "X" }, datosRegimenGeneral: { impuesto: { idImpuesto: "32" } } })).condIva).toBe(4);
+  });
+  it("CUIT inexistente devuelve el mensaje de ARCA", () => {
+    expect(() => leerPersona(resp({ errorConstancia: { error: "No existe persona con ese Id" } }))).toThrow(/No existe persona/);
+  });
+  it("arma el pedido con el CUIT consultado", () => {
+    expect(xmlGetPersona({ cuit: "20123456786", token: "t", sign: "s" }, "30615782323")).toContain("<idPersona>30615782323</idPersona>");
+  });
+});
