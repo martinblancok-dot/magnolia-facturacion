@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { armarReceptor } from "@/lib/factura-caja";
 import { clienteServidor } from "@/lib/supabase/almacen";
-import { facturarDesdeCaja } from "@/lib/supabase/factura-caja";
+import { facturarDesdeCaja, titularDelPago } from "@/lib/supabase/factura-caja";
 import { perfilDe, usuarioDeLaSesion } from "@/lib/supabase/sesion";
 
 export const maxDuration = 60;
@@ -20,4 +20,16 @@ export async function POST(req: Request) {
   try {
     return NextResponse.json(await facturarDesdeCaja(clienteServidor(), origen, r.receptor, u.id));
   } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 400 }); }
+}
+
+/** Titular del pago (para facturar a nombre de quien transfirió), si Mercado Pago lo informa. */
+export async function GET(req: Request) {
+  const u = await usuarioDeLaSesion();
+  if (!u || (await perfilDe(u.id)).rol !== "duenio") return NextResponse.json({ error: "Solo Martín y Sofi." }, { status: 403 });
+  const q = new URL(req.url).searchParams;
+  const v = q.get("venta_id"), c = q.get("cc_pago_id");
+  const origen = v && UUID.test(v) ? { tipo: "venta" as const, id: v } : c && UUID.test(c) ? { tipo: "cc_pago" as const, id: c } : null;
+  if (!origen) return NextResponse.json({ titular: null });
+  try { return NextResponse.json({ titular: await titularDelPago(clienteServidor(), origen) }); }
+  catch { return NextResponse.json({ titular: null }); }
 }

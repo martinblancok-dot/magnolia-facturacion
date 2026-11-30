@@ -55,12 +55,32 @@ export function almacenSupabase(db: SupabaseClient): Almacen {
 /** Guarda cobros nuevos; los que ya estaban no se tocan. */
 export async function guardarCobros(db: SupabaseClient, usuarioId: string, cobros: Cobro[]): Promise<number> {
   if (cobros.length === 0) return 0;
-  const filas = cobros.map((c) => ({
+  const base = cobros.map((c) => ({
     usuario_id: usuarioId, mp_id: c.mpId, dia: c.dia, fecha_hora: c.fechaHora,
     importe: c.importe, origen: c.origen, detalle: c.detalle, estado: c.estado,
   }));
-  const r = ok(await db.from("cobros").upsert(filas, { onConflict: "usuario_id,mp_id", ignoreDuplicates: true }).select("id"));
-  return r?.length ?? 0;
+  const conTitular = base.map((f, i) => ({ ...f, payer_doc_tipo: cobros[i].payerDocTipo ?? null, payer_doc_nro: cobros[i].payerDocNro ?? null, payer_nombre: cobros[i].payerNombre ?? null }));
+  const opciones = { onConflict: "usuario_id,mp_id", ignoreDuplicates: true } as const;
+  let r = await db.from("cobros").upsert(conTitular, opciones).select("id");
+  let conColumnas = true;
+  // Si todavía no se corrió la migración 0038 (datos del titular), se guarda igual sin esas columnas
+  if (r.error && /payer_/.test(r.error.message)) { conColumnas = false; r = await db.from("cobros").upsert(base, opciones).select("id"); }
+  const nuevos = ok(r);
+  if (conColumnas) await completarTitular(db, usuarioId, cobros);
+  return nuevos?.length ?? 0;
+}
+
+/** Los cobros que ya estaban guardados sin el titular lo reciben ahora (solo si lo tienen vacío). */
+async function completarTitular(db: SupabaseClient, usuarioId: string, cobros: Cobro[]): Promise<void> {
+  const conDato = cobros.filter((c) => c.payerDocNro || c.payerNombre);
+  if (conDato.length === 0) return;
+  const { data: vacios } = await db.from("cobros").select("mp_id").eq("usuario_id", usuarioId)
+    .in("mp_id", conDato.map((c) => c.mpId)).is("payer_doc_nro", null).is("payer_nombre", null);
+  const faltan = new Set((vacios ?? []).map((v) => v.mp_id as string));
+  for (const c of conDato.filter((x) => faltan.has(x.mpId)).slice(0, 100)) {
+    await db.from("cobros").update({ payer_doc_tipo: c.payerDocTipo ?? null, payer_doc_nro: c.payerDocNro ?? null, payer_nombre: c.payerNombre ?? null })
+      .eq("usuario_id", usuarioId).eq("mp_id", c.mpId);
+  }
 }
 
 export interface EmisorCompleto extends Emisor {

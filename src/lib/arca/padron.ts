@@ -36,3 +36,30 @@ export async function consultarPersona(
 ): Promise<PersonaPadron> {
   return leerPersona(await llamarSoap(URL_PADRON[ambiente], "", xmlGetPersona(c, idPersona)));
 }
+
+/** Dígito verificador de un CUIT/CUIL armado con prefijo + DNI (10 dígitos). */
+function digitoCuit(base: string): number {
+  const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  const resto = 11 - (pesos.reduce((s, p, i) => s + p * Number(base[i]), 0) % 11);
+  return resto === 11 ? 0 : resto === 10 ? 9 : resto;
+}
+
+/** Los CUIL posibles de un DNI: prefijos 20/27 (y 23/24 cuando el verificador da 10). El padrón dice cuál existe. */
+export function cuilesPosibles(dni: string): string[] {
+  const d = dni.replace(/\D/g, "").padStart(8, "0");
+  if (d.length !== 8) return [];
+  return ["20", "27", "23", "24"].map((pre) => `${pre}${d}${digitoCuit(pre + d)}`);
+}
+
+/**
+ * Busca a una persona por DNI probando sus CUIL posibles. Si aparece más de una, no elige:
+ * devuelve null y el nombre se completa a mano.
+ */
+export async function consultarPorDni(
+  ambiente: Ambiente, c: { cuit: string; token: string; sign: string }, dni: string,
+): Promise<PersonaPadron | null> {
+  const r = await Promise.allSettled(cuilesPosibles(dni).map((id) => consultarPersona(ambiente, c, id)));
+  const halladas = r.flatMap((x) => (x.status === "fulfilled" && x.value.nombre ? [x.value] : []));
+  const distintas = new Set(halladas.map((h) => h.nombre));
+  return distintas.size === 1 ? halladas[0] : null;
+}

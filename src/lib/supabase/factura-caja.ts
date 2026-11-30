@@ -170,3 +170,15 @@ export async function facturarDesdeCaja(
     await db.from("ajustes").delete().eq("clave", clave);
   }
 }
+
+/** Titular del pago (quien transfirió o pagó) según Mercado Pago, para ofrecer facturarle a su nombre. */
+export async function titularDelPago(db: SupabaseClient, o: OrigenFactura): Promise<{ nombre: string | null; documento: string | null } | null> {
+  const d = await cargarOrigen(db, o);
+  if (partesAVerificar(d.venta).length === 0) return null;
+  const { encontrados } = await cobrosDelPago(db, o, d);
+  if (!encontrados.length) return null;
+  const { data, error } = await db.from("cobros").select("payer_doc_nro, payer_nombre").in("id", encontrados.map((c) => c.id));
+  if (error) return null; // todavía sin la migración 0038
+  const t = (data ?? []).find((x) => x.payer_doc_nro || x.payer_nombre);
+  return t ? { nombre: t.payer_nombre ?? null, documento: t.payer_doc_nro ?? null } : null;
+}

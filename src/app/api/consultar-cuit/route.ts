@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const u = await usuarioDeLaSesion();
   if (!u || (await perfilDe(u.id)).rol !== "duenio") return NextResponse.json({ error: "Solo Martín y Sofi." }, { status: 403 });
   const cuit = (new URL(req.url).searchParams.get("cuit") ?? "").replace(/\D/g, "");
-  if (!cuitValido(cuit)) return NextResponse.json({ error: "CUIT inválido." }, { status: 400 });
+  if (cuit.length === 11 ? !cuitValido(cuit) : cuit.length < 7 || cuit.length > 8) return NextResponse.json({ error: "CUIT o DNI inválido." }, { status: 400 });
   try {
     const p = await buscarCuit(clienteServidor(), cuit, u.id);
     return NextResponse.json({ nombre: p.nombre, condicion_iva: p.condIva });

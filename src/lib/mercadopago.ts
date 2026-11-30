@@ -20,7 +20,7 @@ export interface PagoMP {
   pos_id?: string | null;
   description?: string | null;
   point_of_interaction?: { type?: string } | null;
-  payer?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null;
+  payer?: { first_name?: string | null; last_name?: string | null; email?: string | null; identification?: { type?: string | null; number?: string | null } | null } | null;
 }
 
 export interface Cobro {
@@ -31,6 +31,10 @@ export interface Cobro {
   origen: Origen;
   estado: EstadoInicial;
   detalle: string;
+  /** Titular del pago según Mercado Pago (si lo informa): documento y nombre. */
+  payerDocTipo?: string | null;
+  payerDocNro?: string | null;
+  payerNombre?: string | null;
 }
 
 /** Decide de dónde vino el cobro. */
@@ -66,6 +70,9 @@ export function aCobro(p: PagoMP): Cobro | null {
     origen,
     estado: automatico ? "a_facturar" : "revisar",
     detalle: [p.description, nombre].filter(Boolean).join(" · "),
+    payerDocTipo: p.payer?.identification?.type ?? null,
+    payerDocNro: p.payer?.identification?.number?.replace(/\D/g, "") || null,
+    payerNombre: nombre || null,
   };
 }
 
