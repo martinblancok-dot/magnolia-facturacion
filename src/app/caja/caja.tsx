@@ -7,6 +7,7 @@ import type { ColorCaja, VariantesCaja } from "@/lib/variantes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PedidosWeb } from "./pedidos-web";
 import { BotonFacturar } from "./facturar";
+import { CobroNave, type MedioNave, type NaveEnCurso } from "./nave";
 import { Miniatura } from "../miniatura";
 import { clave, esPrueba, paramPrueba } from "@/lib/modo-prueba";
 import type { PedidoCaja } from "@/lib/tiendanube-pedidos";
@@ -44,6 +45,7 @@ interface Carrito {
   descuento?: DescuentoManual | null;
   dividir?: { monto: string; resto: MedioPago } | null; // pago en dos medios
   cc?: ClienteCaja | null; // venta a cuenta corriente: la clienta
+  nave?: NaveEnCurso | null; // cobro con el QR de Nave en curso (si se recarga la página, se retoma)
 }
 type ClienteCaja = { id: string; nombre: string; telefono?: string | null; limite: number; debe: number; deudaDesde?: string | null; pctEfectivo?: number };
 const carritoNuevo = (): Carrito => ({ id: crypto.randomUUID(), items: [], medio: "efectivo", pagaCon: "", modoGc: false, montoGc: "", gc: null, codigoGc: "", medioResto: "efectivo" });
@@ -108,6 +110,9 @@ export function Caja() {
   // Descuento manual
   const [descForm, setDescForm] = useState<null | { tipo: "pct" | "monto"; valor: string; motivo: string; pedido?: string; estado?: string }>(null);
   const [soyDuenio, setSoyDuenio] = useState(false);
+  // Cobro con el QR de Nave: si está configurado (caja de prueba → sandbox, caja real → producción)
+  const [naveHabilitado, setNaveHabilitado] = useState(false);
+  const [naveAbierto, setNaveAbierto] = useState(false);
   const [ultimoPagoCC, setUltimoPagoCC] = useState<{ id: string; cliente: string } | null>(null);
   // Cuentas corrientes (solo dueños): clientas para elegir y el cobro de una cuenta
   const [clientesCC, setClientesCC] = useState<ClienteCaja[] | null>(null);
@@ -245,6 +250,11 @@ export function Caja() {
       setMiNombre(d.nombre ?? null);
       try { localStorage.setItem("magnolia-rol", d.rol); } catch {}
     }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch(`/api/nave/estado?prueba=${esPrueba() ? 1 : 0}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+      .then((d) => setNaveHabilitado(!!d?.habilitado)).catch(() => {});
   }, []);
 
   // ---- Turno de caja: el que quedó abierto en esta compu; si no hay, se elige local al abrir
@@ -723,6 +733,21 @@ export function Caja() {
     terminarVenta(v, {});
   };
 
+  // ---- Cobro con el QR de Nave: la venta se registra recién cuando Nave confirmó el pago
+  const medioNave = (["debito", "credito", "cuotas"] as MedioPago[]).includes(medio) ? (medio as MedioNave) : null;
+  const puedeNave = naveHabilitado && !!medioNave && !modoGc && !cambio && !conGc && !enCuenta && !dividir && items.length > 0 && !!local;
+  const naveVisible = naveAbierto || !!c.nave;
+  const cobradoConNave = async (medioFinal: MedioNave, detalle: string) => {
+    if (!local) return;
+    const v = { ...armarVenta(items, medioFinal, local, idTerminal(), null, c.id, new Date(), ext), turno_id: turno?.id ?? null };
+    setNaveAbierto(false);
+    try { await guardarVenta(v); } catch {
+      setAviso({ ok: false, texto: `El pago entró por Nave pero no se pudo guardar la venta en esta compu. Anotá: venta ${codigoVenta(c.id)}, ${pesos(v.total)}, y avisale a Martín.` });
+      return;
+    }
+    terminarVenta(v, { medio: `${nombreMedio(medioFinal)} · ${detalle}` });
+  };
+
   const nombreLocal = catalogo?.locales.find((l) => l.id === local)?.nombre ?? (local === 2 ? "Magnolia Beauty" : local === 1 ? "Magnolia Home" : "");
 
   // ---- Abrir caja (o sumarse a la que ya está abierta en ese local)
@@ -836,6 +861,23 @@ export function Caja() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-fondo">
       {zona}
+      {naveVisible && local && (c.nave?.medio ?? medioNave) && (
+        <CobroNave
+          key={c.id}
+          ventaId={c.id}
+          medio={(c.nave?.medio ?? medioNave)!}
+          monto={c.nave?.monto ?? totales(items, medioNave!, ext).total}
+          montoLista={totales(items, "cuotas", ext).total}
+          prueba={enPrueba}
+          terminal={idTerminal()}
+          turnoId={turno?.id ?? null}
+          soyDuenio={soyDuenio}
+          enCurso={c.nave ?? null}
+          onGuardar={(x) => cambiar({ nave: x })}
+          onAprobado={cobradoConNave}
+          onCerrar={() => { setNaveAbierto(false); cambiar({ nave: null }); enfocar(); }}
+        />
+      )}
       {eligiendo && catalogo?.variantes?.[eligiendo.p[0]] && (
         <ElegirColor nombre={eligiendo.p[3]} colores={catalogo.variantes[eligiendo.p[0]]} cantidad={eligiendo.cantidad} fotoProducto={eligiendo.p[9] ?? null}
           onElegir={(v) => sumar(eligiendo.p, v, eligiendo.cantidad)} onCancelar={() => { setEligiendo(null); entrada.current?.focus(); }} />
@@ -1448,7 +1490,15 @@ export function Caja() {
           </div>
 
           {/* Botón de cobrar, siempre a la vista */}
-          <div className="sticky bottom-0 rounded-b-2xl border-t border-linea bg-white p-3 md:p-4">
+          <div className="sticky bottom-0 space-y-2 rounded-b-2xl border-t border-linea bg-white p-3 md:p-4">
+            {puedeNave && (
+              <button className="flex w-full items-center justify-between rounded-2xl border-2 border-marca bg-white px-5 py-2.5 text-marca transition hover:bg-marca-claro disabled:opacity-40"
+                onClick={() => { setAviso(null); setNaveAbierto(true); }} disabled={cobrando || estado !== "conectado"}
+                title={estado !== "conectado" ? "Sin internet no se puede cobrar con Nave" : undefined}>
+                <span className="text-base font-semibold">{estado !== "conectado" ? "Cobrar con Nave (sin internet)" : "Cobrar con Nave (QR)"}</span>
+                <span className="text-xl font-semibold tabular-nums">{pesos(t.total)}</span>
+              </button>
+            )}
             <button className="flex w-full items-center justify-between rounded-2xl bg-marca px-5 py-3 text-white shadow-sm transition hover:opacity-95 disabled:opacity-40" onClick={cobrar} disabled={!listoParaCobrar}>
               <span className="text-lg font-semibold">
                 {cobrando ? "Cobrando…" : modoGc ? "Cobrar gift card" : cambioCC ? "Confirmar cambio en la cuenta" : enCuenta ? "Anotar en la cuenta" : rc ? (rc.falta > 0 ? "Cobrar diferencia" : rc.aFavor > 0 ? "Confirmar y dar gift card" : "Confirmar cambio") : conGc ? (cgc && cgc.falta > 0 ? "Cobrar con gift card + resto" : "Pagar con gift card") : dividir ? "Cobrar en dos medios" : "Cobrar"}
