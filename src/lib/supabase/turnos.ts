@@ -4,6 +4,7 @@ import type { MedioPago } from "../caja";
 import { cruzarPagos, MINUTOS_ANTES, MINUTOS_DESPUES, resumenTurno, type CobroMP, type MovimientoCaja, type VentaTurno } from "../cierre";
 import { traerCobros } from "../mercadopago";
 import { guardarCobros, traerEmisores } from "./almacen";
+import { separarCobradasConNave } from "./nave";
 
 export interface Turno {
   id: string; local_id: number; terminal: string | null; abierta_en: string; fondo_inicial: number;
@@ -55,8 +56,15 @@ export async function calcularCierre(db: SupabaseClient, turnoId: string, refres
   const movimientos = (movs ?? []) as MovimientoTurno[];
   const resumen = resumenTurno(Number(t.fondo_inicial), vs, movimientos.filter((m) => !m.anulado).map((m) => ({ tipo: m.tipo, monto: Number(m.monto) })) as MovimientoCaja[]);
   const pagosCC = await pagosCCParaCruce(db, minutos(t.abierta_en, -MINUTOS_DESPUES), minutos(hasta, MINUTOS_ANTES));
+  // Las ventas cobradas con el QR de Nave ya están confirmadas con Nave: no compiten por los cobros de Mercado Pago
+  const periodo = ((delPeriodo ?? []) as (VentaTurno & { local_id: number; terminal?: string | null })[]).filter((v) => !v.terminal?.startsWith("Aronium")).map((v) => ({ ...v, total: Number(v.total) }));
+  const nave = await separarCobradasConNave(db, [...periodo, ...vs.filter((v) => !periodo.some((p) => p.id === v.id))]);
+  const verificadosNave = vs.filter((v) => !v.anulada && nave.conNave.has(v.id)).length;
+  const { data: naveTurno } = await db.from("nave_cobros").select("id, venta_id, monto, actualizado_en").eq("turno_id", t.id).eq("estado", "aprobado");
+  const naveSinVenta = ((naveTurno ?? []) as { id: string; venta_id: string; monto: number; actualizado_en: string }[])
+    .filter((n) => !vs.some((v) => v.id === n.venta_id)).map((n) => ({ id: n.id, venta_id: n.venta_id, monto: Number(n.monto), fecha_hora: n.actualizado_en }));
   const cruce = cruzarPagos(
-    [...((delPeriodo ?? []) as (VentaTurno & { local_id: number; terminal?: string | null })[]).filter((v) => !v.terminal?.startsWith("Aronium")).map((v) => ({ ...v, total: Number(v.total) })), ...pagosCC],
+    [...periodo.filter((v) => !nave.conNave.has(v.id)), ...pagosCC],
     ((cobros ?? []) as CobroMP[]).map((c) => ({ ...c, importe: Number(c.importe) })),
   );
   const idsTurno = new Set(vs.map((v) => v.id));
@@ -80,6 +88,8 @@ export async function calcularCierre(db: SupabaseClient, turnoId: string, refres
     resumen,
     alertas: {
       ventasSinCobro: cruce.ventasSinCobro.filter((v) => idsTurno.has(v.id)),
+      verificadosNave,
+      naveSinVenta,
       cobrosSinVenta,
       verificados: cruce.encontrados.filter((e) => idsTurno.has(e.ventaId)).length,
       erroresMP,
@@ -114,8 +124,9 @@ export async function confirmarTransferenciasConCaja(db: SupabaseClient, desdeIS
   if (!cobros.some((c) => c.estado === "revisar")) return 0;
   const pagosCC = await pagosCCParaCruce(db, minutos(desdeISO, -MINUTOS_DESPUES), hasta);
   if (!ventas?.length && !pagosCC.length) return 0;
+  const { resto } = await separarCobradasConNave(db, ((ventas ?? []) as (VentaTurno & { terminal?: string | null })[]).filter((v) => !v.terminal?.startsWith("Aronium")).map((v) => ({ ...v, total: Number(v.total) })));
   const cruce = cruzarPagos(
-    [...((ventas ?? []) as (VentaTurno & { terminal?: string | null })[]).filter((v) => !v.terminal?.startsWith("Aronium")).map((v) => ({ ...v, total: Number(v.total) })), ...pagosCC],
+    [...resto, ...pagosCC],
     (cobros as CobroMP[]).map((c) => ({ ...c, importe: Number(c.importe) })),
   );
   const revisar = new Set(cobros.filter((c) => c.estado === "revisar").map((c) => c.id));

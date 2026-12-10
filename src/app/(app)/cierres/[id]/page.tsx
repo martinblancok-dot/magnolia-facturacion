@@ -108,6 +108,12 @@ export default async function ReporteCierre({ params }: { params: Promise<{ id: 
       <section className="tarjeta">
         <h2 className="font-semibold">Pagos con Mercado Pago</h2>
         <p className="mt-1 text-sm text-green-800">✓ {c.alertas.verificados} pagos encontrados en Mercado Pago.</p>
+        {c.alertas.verificadosNave > 0 && <p className="text-sm text-green-800">✓ {c.alertas.verificadosNave} pagos con el QR de Nave confirmados con Nave.</p>}
+        {c.alertas.naveSinVenta.length > 0 && (
+          <div className="mt-2 text-sm text-red-800"><b>Pagos de Nave sin venta registrada ({c.alertas.naveSinVenta.length}):</b>
+            <ul>{c.alertas.naveSinVenta.map((n) => <li key={n.id}>{hora(n.fecha_hora)} · venta {n.venta_id.slice(0, 8).toUpperCase()} · {pesos(n.monto)}</li>)}</ul>
+          </div>
+        )}
         {c.alertas.ventasSinCobro.length > 0 && (
           <div className="mt-2 text-sm text-red-800"><b>No entraron ({c.alertas.ventasSinCobro.length}):</b>
             <ul>{c.alertas.ventasSinCobro.map((v) => <li key={v.id}>{hora(v.creada_en)} · {MEDIOS.find((m) => m.id === v.medio_pago)?.nombre} · {pesos(v.total)}{v.numero ? ` · #${v.numero}` : ""}</li>)}</ul>
