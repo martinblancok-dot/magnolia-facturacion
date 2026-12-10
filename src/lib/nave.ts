@@ -11,13 +11,15 @@ export const MEDIOS_NAVE: MedioNave[] = ["debito", "credito", "cuotas"];
 /** Cuánto tiempo queda cargado el monto en el QR (segundos). */
 export const DURACION_COBRO = 300;
 
-const URLS: Record<AmbienteNave, { auth: string; api: string }> = {
+// La autenticación de Nave figura con dos direcciones (…/b2b/m2ms y …/b2b/m2msPrivate) según la guía:
+// el sandbox usa m2ms en el escenario de prueba y el plugin oficial; se prueba la principal y, si falla, la otra.
+const URLS: Record<AmbienteNave, { auth: string[]; api: string }> = {
   sandbox: {
-    auth: "https://homoservices.apinaranja.com/security-ms/api/security/auth0/b2b/m2msPrivate",
+    auth: ["https://homoservices.apinaranja.com/security-ms/api/security/auth0/b2b/m2ms", "https://homoservices.apinaranja.com/security-ms/api/security/auth0/b2b/m2msPrivate"],
     api: "https://api-sandbox.ranty.io/integrations",
   },
   produccion: {
-    auth: "https://services.apinaranja.com/security-ms/api/security/auth0/b2b/m2msPrivate",
+    auth: ["https://services.apinaranja.com/security-ms/api/security/auth0/b2b/m2msPrivate", "https://services.apinaranja.com/security-ms/api/security/auth0/b2b/m2ms"],
     api: "https://api.ranty.io/integrations",
   },
 };
@@ -154,11 +156,17 @@ export class ErrorNave extends Error {
 async function token(amb: AmbienteNave, c: ConfigNave): Promise<string> {
   const t = tokens.get(amb);
   if (t && t.vence > Date.now() + 60_000) return t.token;
-  const r = await pedir(URLS[amb].auth, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_id: c.clientId, client_secret: c.clientSecret, audience: c.audience }),
-  });
-  if (!r.ok) throw new ErrorNave(`Nave no aceptó las credenciales (${r.status})`, r.status);
+  let r: Response | null = null;
+  const estados: number[] = [];
+  for (const url of URLS[amb].auth) {
+    r = await pedir(url, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: c.clientId.trim(), client_secret: c.clientSecret.trim(), audience: c.audience.trim() }),
+    });
+    if (r.ok) break;
+    estados.push(r.status);
+  }
+  if (!r || !r.ok) throw new ErrorNave(`Nave no aceptó las credenciales (${estados.join(", ")})`, r?.status ?? 502);
   const d = o(await r.json());
   const tk = s(d.access_token);
   if (!tk) throw new ErrorNave("Nave no devolvió el token de acceso", 502);
