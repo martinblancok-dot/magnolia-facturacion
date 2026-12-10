@@ -165,6 +165,9 @@ async function token(amb: AmbienteNave, c: ConfigNave): Promise<string> {
     });
     if (r.ok) break;
     estados.push(r.status);
+    // Solo al registro del servidor (nunca a la caja): ayuda a saber si es Nave caído, un bloqueo o credenciales
+    const cuerpo = (await r.clone().text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
+    console.error(`nave: autenticación ${new URL(url).pathname.split("/").pop()} → ${r.status} ${r.headers.get("server") ?? ""} ${cuerpo}`);
   }
   if (!r || !r.ok) throw new ErrorNave(`Nave no aceptó las credenciales (${estados.join(", ")})`, r?.status ?? 502);
   const d = o(await r.json());
