@@ -115,6 +115,15 @@ export function CobroNave({ ventaId, medio, monto, montoLista, prueba, terminal,
     finally { setOcupado(false); }
   };
 
+  const simular = async (id: string) => {
+    setOcupado(true); setError(null);
+    try {
+      const c = await pedir(`/api/nave/cobro/${id}/simular`, { method: "POST" });
+      if (dif && c.id === dif.id) setDif(c); else setCobro(c);
+    } catch (e) { setError((e as Error).message); }
+    finally { setOcupado(false); }
+  };
+
   const cobrarDiferencia = async () => {
     if (!cobro) return;
     setOcupado(true); setError(null);
@@ -159,6 +168,7 @@ export function CobroNave({ ventaId, medio, monto, montoLista, prueba, terminal,
             {cobro.motivo && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{cobro.motivo}. Puede intentar de nuevo con otra tarjeta o app.</p>}
             <div className="flex justify-center"><span className="h-3 w-3 animate-pulse rounded-full bg-marca" aria-hidden /></div>
             <button className="boton-borde w-full justify-center" disabled={ocupado} onClick={() => cancelar(cobro.id)}>Cancelar cobro</button>
+            {prueba && <button className="w-full rounded-xl bg-orange-100 px-3 py-2 text-sm font-semibold text-orange-900" disabled={ocupado} onClick={() => simular(cobro.id)}>Simular que el cliente pagó (solo prueba)</button>}
           </div>
         )}
 
@@ -200,6 +210,7 @@ export function CobroNave({ ventaId, medio, monto, montoLista, prueba, terminal,
             <p>Que vuelva a escanear el QR del mostrador. Vence en <span className="tabular-nums">{reloj(dif)}</span></p>
             {dif.motivo && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{dif.motivo}</p>}
             <button className="boton-borde w-full justify-center" disabled={ocupado} onClick={() => cancelar(dif.id)}>Cancelar la diferencia</button>
+            {prueba && <button className="w-full rounded-xl bg-orange-100 px-3 py-2 text-sm font-semibold text-orange-900" disabled={ocupado} onClick={() => simular(dif.id)}>Simular que pagó la diferencia (solo prueba)</button>}
           </div>
         )}
         {dif && ["vencido", "rechazado", "cancelado", "error"].includes(dif.estado) && (

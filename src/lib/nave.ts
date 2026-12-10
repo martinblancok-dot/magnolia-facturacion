@@ -203,3 +203,16 @@ export const consultarPago = async (amb: AmbienteNave, c: ConfigNave, id: string
 export const cancelarIntencion = async (amb: AmbienteNave, c: ConfigNave, id: string) => { await api(amb, c, "DELETE", `/payment_requests/${id}`); };
 /** Anula (primeras 24 h) o devuelve el pago completo: Nave decide cuál según la liquidación. */
 export const devolverPago = async (amb: AmbienteNave, c: ConfigNave, id: string) => leerPago(await api(amb, c, "POST", `/payments/${id}/refunds`));
+
+/** Solo sandbox: simula que el cliente pagó con transferencia (simulador de Nave para probar sin QR real). */
+export async function simularPagoSandbox(paymentRequestId: string, monto: number): Promise<void> {
+  if (!idNaveValido(paymentRequestId)) throw new ErrorNave("cobro inválido", 400);
+  for (const gateway of ["nxranty", "coelsa"]) { // la documentación sugiere probar con el otro si uno falla
+    const r = await pedir("https://api-sandbox.ranty.io/qrtools/transfer_payment/simulation/payment", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payment_request: paymentRequestId, config: { paymentAmount: dosDecimales(monto), gateway } }),
+    });
+    if (r.ok) return;
+  }
+  throw new ErrorNave("El simulador de Nave no respondió", 502);
+}
