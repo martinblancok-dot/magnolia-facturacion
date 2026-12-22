@@ -78,6 +78,7 @@ describe("configuración", () => {
     expect(configNave("sandbox", env)).toEqual({ clientId: "a", clientSecret: "b", audience: "c", posId: "d" });
     expect(configNave("produccion", env)).toBeNull();
     expect(configNave("sandbox", { ...env, NAVE_SANDBOX_AUDIENCE: "" })).toBeNull();
+    expect(configNave("sandbox", { ...env, NAVE_SANDBOX_CLIENT_ID: ' "a" ' })?.clientId).toBe("a");
   });
   it("ids de Nave seguros para armar URLs", () => {
     expect(idNaveValido("de759155-0904-4ada-afc2-05dc429d3d90")).toBe(true);

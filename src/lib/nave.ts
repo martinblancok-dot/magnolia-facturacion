@@ -29,7 +29,9 @@ export interface ConfigNave { clientId: string; clientSecret: string; audience: 
 /** Credenciales del ambiente (sandbox: NAVE_SANDBOX_*, producción: NAVE_PROD_*). null si faltan. */
 export function configNave(amb: AmbienteNave, env: Record<string, string | undefined> = process.env): ConfigNave | null {
   const p = amb === "sandbox" ? "NAVE_SANDBOX_" : "NAVE_PROD_";
-  const c = { clientId: env[`${p}CLIENT_ID`], clientSecret: env[`${p}CLIENT_SECRET`], audience: env[`${p}AUDIENCE`], posId: env[`${p}POS_ID`] };
+  // Sin espacios ni comillas alrededor, por si se pegaron al cargarlas en Vercel
+  const limpio = (v: string | undefined) => v?.trim().replace(/^["'“”]+|["'“”]+$/g, "").trim() || undefined;
+  const c = { clientId: limpio(env[`${p}CLIENT_ID`]), clientSecret: limpio(env[`${p}CLIENT_SECRET`]), audience: limpio(env[`${p}AUDIENCE`]), posId: limpio(env[`${p}POS_ID`]) };
   return c.clientId && c.clientSecret && c.audience && c.posId ? (c as ConfigNave) : null;
 }
 
