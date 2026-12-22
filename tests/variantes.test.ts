@@ -96,7 +96,7 @@ describe("reportes y tienda", () => {
     const base = { sku_variante: "", orden: 0, tn_precio: 1000 };
     const plan = planColoresTN([
       { ...base, id: "a", color: "Negro", activo: true, tn_variante_id: null, tn_stock: null, stock_variantes: [{ local_id: 1, cantidad: 5 }, { local_id: 2, cantidad: 1 }] },
-      { ...base, id: "b", color: "Blanco", activo: true, tn_variante_id: 7, tn_stock: 0, stock_variantes: [{ local_id: 2, cantidad: 1 }] },
+      { ...base, id: "b", color: "Blanco", activo: true, tn_variante_id: 7, tn_stock: 0, stock_variantes: [{ local_id: 1, cantidad: 1 }] },
       { ...base, id: "c", color: "Rojo", activo: false, tn_variante_id: 8, tn_stock: 3, stock_variantes: [] },
     ], 1000);
     expect(plan.activos.map((v) => [v.color, v.stockOnline])).toEqual([["Blanco", 1], ["Negro", 4]]);

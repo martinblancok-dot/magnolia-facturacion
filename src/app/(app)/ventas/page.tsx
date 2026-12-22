@@ -187,7 +187,7 @@ export default async function Ventas({ searchParams }: { searchParams: Promise<{
       {!buscado && !misTurnos && <div className="flex flex-wrap gap-2 text-sm">
         {[null, 1, 2].map((l) => (
           <Link key={String(l)} href={url(dia, l)} className={`rounded-full border px-3 py-1.5 ${local === l ? "border-marca bg-marca text-white" : "border-linea bg-white"}`}>
-            {l ? nombreLocal(l) : "Los dos locales"}
+            {l === 1 ? "Magnolia" : l ? "Beauty (hasta el cierre)" : "Todo"}
           </Link>
         ))}
       </div>}

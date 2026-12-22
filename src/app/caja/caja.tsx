@@ -17,6 +17,7 @@ import {
   armarVentaDividida, cobroDividido, porCodigo,
 } from "@/lib/caja";
 import { encolar, guardar, guardarVenta, leer, outbox, ventasPendientes, type Apertura, type TurnoLocal } from "@/lib/caja-local";
+import { DIRECCION, LOCAL_ACTIVO, LOCAL_CERRADO, NOMBRE_LOCAL } from "@/lib/locales";
 import { DENOMINACIONES, totalBilletes } from "@/lib/cierre";
 import { guardarTurno, subirTodo, turnoDeEstaCompu } from "@/lib/caja-sync";
 import { calcularDescuentoCC, vencimientoDescuento } from "@/lib/cc-descuento";
@@ -89,7 +90,6 @@ export function Caja() {
   const [miNombre, setMiNombre] = useState<string | null>(null);
   const [buscandoTurno, setBuscandoTurno] = useState(true);
   // Al abrir: de qué local, y si ya hay una caja abierta ahí (otra compu) para sumarse
-  const [localApertura, setLocalApertura] = useState<number | null>(null);
   // Conteo de billetes al abrir la caja
   const [billetesAp, setBilletesAp] = useState<Record<string, string>>({});
   const [monedasAp, setMonedasAp] = useState("");
@@ -265,7 +265,7 @@ export function Caja() {
     setBuscandoTurno(false);
   }, []);
 
-  // Estado de las cajas de los dos locales (para la pantalla de apertura)
+  // Estado de la caja (y de la vieja de Beauty, por si quedó abierta) para la pantalla de apertura
   const verCajas = useCallback(async () => {
     const r: Record<number, { abierto: TurnoLocal | null; ultimoDeja: number | null } | null> = {};
     await Promise.all([1, 2].map(async (l) => {
@@ -748,13 +748,14 @@ export function Caja() {
     terminarVenta(v, { medio: `${nombreMedio(medioFinal)} · ${detalle}` });
   };
 
-  const nombreLocal = catalogo?.locales.find((l) => l.id === local)?.nombre ?? (local === 2 ? "Magnolia Beauty" : local === 1 ? "Magnolia Home" : "");
+  const nombreLocal = local ? NOMBRE_LOCAL[local] ?? "" : "";
 
   // ---- Abrir caja (o sumarse a la que ya está abierta en ese local)
   if (!turno || !local) {
-    const locales = catalogo?.locales?.length ? catalogo.locales : [{ id: 1, nombre: "Magnolia Home" }, { id: 2, nombre: "Magnolia Beauty" }];
-    const elegido = localApertura;
-    const info = elegido ? cajasAbiertas[elegido] : undefined;
+    // Un solo local. Si quedó abierta una caja de Beauty, se muestra a los dueños para poder cerrarla.
+    const cajaVieja = soyDuenio ? cajasAbiertas[LOCAL_CERRADO]?.abierto ?? null : null;
+    const elegido = LOCAL_ACTIVO;
+    const info = cajasAbiertas[elegido];
     const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
     const contadoAp = totalBilletes(Object.fromEntries(Object.entries(billetesAp).map(([k, v]) => [k, Number(v) || 0])), Number(monedasAp.replace(",", ".")) || 0);
     const hayConteoAp = Object.values(billetesAp).some((v) => v !== "") || monedasAp !== "";
@@ -763,33 +764,25 @@ export function Caja() {
     return (
       <main className="mx-auto mt-12 max-w-lg px-6 pb-10">
         <h1 className="text-2xl font-semibold">{enPrueba ? "Abrir caja de prueba" : "Abrir caja"}</h1>
-        {enPrueba && <p className="mt-3 rounded-xl bg-orange-50 px-3 py-2 text-sm text-orange-900">Lo que hagas acá no descuenta stock ni aparece en ventas, reportes ni cierres. Elegí el local para usar sus precios y productos. Al terminar, cerrala y borrá los datos desde Configuración → Caja de prueba.</p>}
+        {enPrueba && <p className="mt-3 rounded-xl bg-orange-50 px-3 py-2 text-sm text-orange-900">Lo que hagas acá no descuenta stock ni aparece en ventas, reportes ni cierres. Al terminar, cerrala y borrá los datos desde Configuración → Caja de prueba.</p>}
         {aviso && !aviso.ok && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{aviso.texto}</p>}
         {buscandoTurno ? <p className="mt-4 text-suave">Un momento…</p> : (
           <>
-            <p className="mt-4 mb-2 text-sm font-semibold">¿De qué local?</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {locales.map((l) => {
-                const c = cajasAbiertas[l.id];
-                const activo = elegido === l.id;
-                return (
-                  <button key={l.id} onClick={() => setLocalApertura(l.id)}
-                    className={`rounded-2xl border-2 p-4 text-left transition ${activo ? "border-marca bg-marca-claro" : "border-linea bg-white hover:border-marca/50"}`}>
-                    <span className="block text-lg font-semibold">{l.nombre}</span>
-                    <span className={`text-sm ${c?.abierto ? "text-green-800" : "text-suave"}`}>
-                      {c === undefined ? "Buscando…" : c === null ? "Sin conexión" : c.abierto ? `● Caja abierta desde las ${hora(c.abierto.abierta_en)}` : "Caja cerrada"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <p className="mt-4 text-sm text-suave">{NOMBRE_LOCAL[LOCAL_ACTIVO]} · {DIRECCION}
+              {" · "}{info === undefined ? "Buscando…" : info === null ? "Sin conexión" : info.abierto ? `● Caja abierta desde las ${hora(info.abierto.abierta_en)}` : "Caja cerrada"}</p>
+            {cajaVieja && (
+              <div className="mt-4 space-y-2 rounded-xl bg-amber-50 px-3 py-3 text-sm text-amber-900">
+                <p>Quedó abierta una caja de <b>{NOMBRE_LOCAL[LOCAL_CERRADO]}</b> desde el {new Date(cajaVieja.abierta_en).toLocaleDateString("es-AR")}. Entrá, anotá el retiro del efectivo que se llevaron y cerrala. No vendas desde ahí.</p>
+                <button type="button" className="boton-borde" onClick={() => sumarseACaja(cajaVieja)}>Entrar para cerrarla</button>
+              </div>
+            )}
 
-            {elegido && info?.abierto ? (
+            {info?.abierto ? (
               <div className="tarjeta mt-5 space-y-3">
-                <p className="text-sm">Ya hay una caja abierta en <b>{locales.find((l) => l.id === elegido)?.nombre}</b> desde las {hora(info.abierto.abierta_en)}. Esta compu se suma a esa caja: las ventas de todas las compus van al mismo cierre y arqueo.</p>
+                <p className="text-sm">Ya hay una caja abierta en <b>{NOMBRE_LOCAL[elegido]}</b> desde las {hora(info.abierto.abierta_en)}. Esta compu se suma a esa caja: las ventas de todas las compus van al mismo cierre y arqueo.</p>
                 <button className="boton w-full justify-center !py-3 text-base" onClick={() => sumarseACaja(info.abierto!)}>Sumarme a la caja abierta</button>
               </div>
-            ) : elegido ? (
+            ) : info !== undefined ? (
               <form className="tarjeta mt-5 space-y-4" onSubmit={(e) => {
                 e.preventDefault();
                 abrirCaja(elegido, contadoAp, {
@@ -831,7 +824,7 @@ export function Caja() {
                   </label>
                 )}
                 <button className="boton w-full justify-center !py-3 text-base" disabled={!hayConteoAp}>
-                  {!hayConteoAp ? "Contá los billetes para abrir" : difAp ? `Abrir con diferencia de ${pesos(Math.abs(difAp))}` : `Abrir caja en ${locales.find((l) => l.id === elegido)?.nombre}`}
+                  {!hayConteoAp ? "Contá los billetes para abrir" : difAp ? `Abrir con diferencia de ${pesos(Math.abs(difAp))}` : `Abrir caja en ${NOMBRE_LOCAL[elegido]}`}
                 </button>
                 {hayConteoAp === false && <button type="button" className="w-full text-center text-xs text-suave underline" onClick={() => setMonedasAp("0")}>La caja arranca vacía ($0)</button>}
                 {info === null && <p className="text-sm text-amber-800">Sin internet no se puede ver si otra compu ya abrió la caja de este local. Si es así, mejor esperá a tener conexión y sumate a esa.</p>}

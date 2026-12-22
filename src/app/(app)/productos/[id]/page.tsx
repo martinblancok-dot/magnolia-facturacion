@@ -59,7 +59,7 @@ export default async function EditarProducto({ params }: { params: Promise<{ id:
           <h2 className="font-semibold">Colores y stock por color</h2>
           <p className="ayuda">Se cargan en la columna &quot;Colores&quot; de Precios Deco. El código de cada color es interno (la etiqueta sigue siendo la del producto).</p>
           <table className="mt-2 w-full text-sm">
-            <thead><tr className="text-left text-suave"><th className="py-1">Color</th><th>Código</th><th className="text-right">Home</th><th className="text-right">Beauty</th></tr></thead>
+            <thead><tr className="text-left text-suave"><th className="py-1">Color</th><th>Código</th><th className="text-right">Stock</th></tr></thead>
             <tbody className="divide-y divide-linea">
               {colores.map((c) => {
                 const en = (l: number) => Number(c.stock_variantes.find((s) => s.local_id === l)?.cantidad ?? 0);
@@ -68,7 +68,6 @@ export default async function EditarProducto({ params }: { params: Promise<{ id:
                     <td className="py-1.5"><span className="mr-2 inline-block align-middle"><Miniatura ruta={rutaCorta(c.imagen_url) ?? rutaCorta(p.imagen_url)} tam={32} alt={c.color} /></span>{c.color}{!c.activo && <span className="ml-1 text-xs no-underline">(ya no está en la planilla)</span>}</td>
                     <td className="font-mono text-xs">{c.sku_variante}</td>
                     <td className="text-right tabular-nums">{en(1)}</td>
-                    <td className="text-right tabular-nums">{en(2)}</td>
                   </tr>
                 );
               })}

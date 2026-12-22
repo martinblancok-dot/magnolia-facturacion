@@ -2,17 +2,17 @@
 // Cargar mercadería y controlar stock con el lector de códigos.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LOCAL_ACTIVO } from "@/lib/locales";
 import { buscar, porCodigo, type ProductoCaja } from "@/lib/caja";
 import { BotonCamara, EscanerCamara } from "@/app/escaner";
 import { guardar, leer } from "@/lib/caja-local";
 import { ElegirColor } from "@/app/elegir-color";
 import type { ColorCaja, VariantesCaja } from "@/lib/variantes";
 
-type Modo = "ingreso" | "conteo" | "transferencia";
+type Modo = "ingreso" | "conteo";
 interface Linea { id: string; sku: string; nombre: string; cantidad: number; variante_id?: string | null; color?: string | null }
 const claveLinea = (l: { id: string; variante_id?: string | null }) => `${l.id}|${l.variante_id ?? ""}`;
 
-const LOCALES = [{ id: 1, nombre: "Magnolia Home" }, { id: 2, nombre: "Magnolia Beauty" }];
 const claveBorrador = (modo: Modo, local: number) => `magnolia-stock-${modo}-${local}`;
 
 export function Stock({ duenio = false }: { duenio?: boolean }) {
@@ -20,7 +20,7 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
   const [variantes, setVariantes] = useState<VariantesCaja>({});
   const [eligiendo, setEligiendo] = useState<{ p: ProductoCaja; n: number } | null>(null);
   const [sistemaColor, setSistemaColor] = useState<Record<string, number>>({});
-  const [local, setLocal] = useState<number>(1);
+  const local = LOCAL_ACTIVO; // un solo local
   const [modo, setModo] = useState<Modo>("ingreso");
   const [lineas, setLineas] = useState<Linea[]>([]);
   const [desconocidos, setDesconocidos] = useState<string[]>([]);
@@ -37,15 +37,6 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
 
   // Catálogo: el que tiene la caja guardado, y se actualiza desde el servidor
   useEffect(() => {
-    try {
-      const l = Number(localStorage.getItem("magnolia-local"));
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (l === 1 || l === 2) setLocal(l);
-      const q = new URLSearchParams(location.search);
-      if (q.get("modo") === "transferencia") setModo("transferencia");
-      const d = Number(q.get("local"));
-      if (d === 1 || d === 2) setLocal(d);
-    } catch {}
     (async () => {
       try { const c = await leer<{ productos: ProductoCaja[]; variantes?: VariantesCaja }>("catalogo"); if (c) { setCatalogo(c.productos); setVariantes(c.variantes ?? {}); } } catch {}
       try {
@@ -142,12 +133,10 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
     setAviso(null);
     try {
       const items = lineas.map((l) => ({ producto_id: l.id, cantidad: l.cantidad, ...(l.variante_id ? { variante_id: l.variante_id } : {}) }));
-      const r = modo === "transferencia"
-        ? await fetch("/api/stock/transferir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ desde: local, hasta: otro.id, nota, items }) })
-        : await fetch("/api/stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ local, tipo: modo, completo, nota, items }) });
+      const r = await fetch("/api/stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ local, tipo: modo, completo, nota, items }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "error");
-      setAviso({ ok: true, texto: modo === "transferencia" ? `Listo: pasaron ${lineas.reduce((s, l) => s + l.cantidad, 0)} unidades de ${LOCALES.find((l) => l.id === local)?.nombre} a ${otro.nombre}.` : modo === "ingreso" ? `Mercadería cargada: ${lineas.reduce((s, l) => s + l.cantidad, 0)} unidades de ${lineas.length} productos.` : `Control aplicado: ${d.cambiados} productos ajustados.` });
+      setAviso({ ok: true, texto: modo === "ingreso" ? `Mercadería cargada: ${lineas.reduce((s, l) => s + l.cantidad, 0)} unidades de ${lineas.length} productos.` : `Control aplicado: ${d.cambiados} productos ajustados.` });
       setCargaHecha(modo === "ingreso" ? [...lineas.reduce((m, l) => m.set(l.id, (m.get(l.id) ?? 0) + l.cantidad), new Map<string, number>())].map(([id, cantidad]) => ({ id, cantidad })) : null);
       setLineas([]); setDesconocidos([]); setNota(""); setCompleto(false);
       traerSistema();
@@ -159,7 +148,6 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
     }
   };
 
-  const otro = LOCALES.find((l) => l.id !== local)!;
   const unidades = lineas.reduce((s, l) => s + l.cantidad, 0);
   const enSistema = (l: Linea) => (l.variante_id ? sistemaColor[l.variante_id] ?? 0 : sistema?.[l.id] ?? 0);
   const diferencias = modo === "conteo" && sistema ? lineas.filter((l) => enSistema(l) !== l.cantidad).length : 0;
@@ -178,24 +166,16 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
           <Link href="/etiquetas" className="rounded-full border border-linea bg-white px-3 py-1 text-sm">Etiquetas</Link>
           {duenio && <Link href="/stock/reposicion" className="rounded-full border border-marca px-3 py-1 text-sm text-marca">Reposición y faltantes →</Link>}
         </div>
-        <div className="flex gap-2 text-sm">
-          {LOCALES.map((l) => (
-            <button key={l.id} onClick={() => setLocal(l.id)}
-              className={`rounded-full border px-3 py-1.5 ${local === l.id ? "border-marca bg-marca text-white" : "border-linea bg-white"}`}>{l.nombre}</button>
-          ))}
-        </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 sm:max-w-xl">
-        {([["ingreso", "Cargar mercadería"], ["conteo", "Controlar stock"], ["transferencia", "Pasar al otro local"]] as const).map(([id, t]) => (
+      <div className="grid grid-cols-2 gap-2 sm:max-w-md">
+        {([["ingreso", "Cargar mercadería"], ["conteo", "Controlar stock"]] as const).map(([id, t]) => (
           <button key={id} onClick={() => setModo(id)}
             className={`rounded-xl border px-3 py-3 text-sm font-semibold ${modo === id ? "border-marca bg-marca text-white" : "border-linea bg-white"}`}>{t}</button>
         ))}
       </div>
       <p className="text-sm text-suave">
-        {modo === "transferencia"
-          ? `Escaneá lo que sale de ${LOCALES.find((l) => l.id === local)?.nombre} hacia ${otro.nombre}. Al confirmar, se resta en un local y se suma en el otro.`
-          : modo === "ingreso"
+        {modo === "ingreso"
           ? "Escaneá cada unidad que llegó (o 6*código para 6 unidades). Al confirmar, se suma al stock del local."
           : "Escaneá todo lo que hay en el estante o sector. Al confirmar, el stock de esos productos queda en lo que contaste."}
       </p>
@@ -245,8 +225,6 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
                     <span className="text-xs text-suave">
                       {l.sku} · en sistema: {sistema ? antes : "…"}
                       {modo === "ingreso" && sistema ? ` → quedará ${antes + l.cantidad}` : ""}
-                      {modo === "transferencia" && sistema ? ` → quedará ${antes - l.cantidad}` : ""}
-                      {modo === "transferencia" && sistema && l.cantidad > antes && <b className="text-red-700"> (hay menos en sistema)</b>}
                       {modo === "conteo" && sistema && dif !== 0 && <b className={dif > 0 ? " text-green-800" : " text-red-700"}> ({dif > 0 ? "+" : ""}{dif})</b>}
                     </span>
                   </span>
@@ -271,7 +249,7 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
       <div className="tarjeta space-y-3">
         <label className="block">
           <span className="etiqueta">Nota (opcional)</span>
-          <input value={nota} onChange={(e) => setNota(e.target.value)} className="campo" placeholder={modo === "ingreso" ? "Ej: remito Infinita 12/11" : modo === "transferencia" ? "Ej: lleva Juli el martes" : "Ej: estante tazas"} />
+          <input value={nota} onChange={(e) => setNota(e.target.value)} className="campo" placeholder={modo === "ingreso" ? "Ej: remito Infinita 12/11" : "Ej: estante tazas"} />
         </label>
         {modo === "conteo" && (
           <label className="flex items-start gap-2 text-sm">
@@ -288,7 +266,7 @@ export function Stock({ duenio = false }: { duenio?: boolean }) {
         <div className="flex flex-wrap gap-3">
           {sinColor.length > 0 && <p className="w-full text-sm text-red-700">Falta el color de: {sinColor.map((l) => l.nombre).join(", ")}. Quitalos y escanealos de nuevo.</p>}
           <button className="boton" disabled={lineas.length === 0 || enviando || sinColor.length > 0} onClick={confirmar}>
-            {enviando ? "Guardando…" : modo === "transferencia" ? `Pasar a ${otro.nombre}` : modo === "ingreso" ? "Confirmar carga" : completo ? "Aplicar inventario completo" : "Aplicar control"}
+            {enviando ? "Guardando…" : modo === "ingreso" ? "Confirmar carga" : completo ? "Aplicar inventario completo" : "Aplicar control"}
           </button>
           {lineas.length > 0 && <button className="text-sm text-suave underline" onClick={() => { setLineas([]); setDesconocidos([]); }}>Empezar de nuevo</button>}
         </div>

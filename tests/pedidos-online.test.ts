@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { elegirLocal, localDeRetiro, siguienteEstado } from "../src/lib/tiendanube-pedidos";
+import { localesDeCaja, localDeRetiro, siguienteEstado } from "../src/lib/tiendanube-pedidos";
 
-describe("de qué local sale cada producto", () => {
-  it("el que más unidades tiene", () => {
-    expect(elegirLocal({ 1: 2, 2: 5 }, null)).toBe(2);
-    expect(elegirLocal({ 1: 7, 2: 1 }, 2)).toBe(1);
-  });
-  it("si empatan, donde retira el cliente; si no, Home", () => {
-    expect(elegirLocal({ 1: 3, 2: 3 }, 2)).toBe(2);
-    expect(elegirLocal({ 1: 3, 2: 3 }, null)).toBe(1);
-    expect(elegirLocal({}, null)).toBe(1);
-    expect(elegirLocal({ 2: 0 }, 2)).toBe(2);
+describe("caja única", () => {
+  it("la caja que queda atiende también los pedidos que eran de Beauty", () => {
+    expect(localesDeCaja(1)).toEqual([1, 2]);
+    expect(localesDeCaja(2)).toEqual([]);
   });
 });
 
