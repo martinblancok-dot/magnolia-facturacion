@@ -1,5 +1,6 @@
 // Suma al stock de un local las cantidades de "Lista Etiquetas" (la mercadería que llegó).
 import { NextResponse } from "next/server";
+import { LOCAL_ACTIVO, LOCAL_CERRADO } from "@/lib/locales";
 import { clienteServidor } from "@/lib/supabase/almacen";
 import { planillaAutorizada } from "@/lib/supabase/planilla";
 
@@ -8,7 +9,8 @@ export async function POST(req: Request) {
   if (!(await planillaAutorizada(db, req))) return NextResponse.json({ error: "Clave de la planilla incorrecta." }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { local?: number; items?: { sku: string; cantidad: number }[]; nota?: string } | null;
   const local = Number(body?.local);
-  if (![1, 2].includes(local)) return NextResponse.json({ error: "Local inválido." }, { status: 400 });
+  if (local === LOCAL_CERRADO) return NextResponse.json({ error: "Magnolia Beauty ya cerró: usá la opción de Magnolia Home, que es el local que quedó." }, { status: 400 });
+  if (local !== LOCAL_ACTIVO) return NextResponse.json({ error: "Local inválido." }, { status: 400 });
   // Junta cantidades del mismo SKU (sin importar mayúsculas)
   const pedidos = new Map<string, { sku: string; cantidad: number }>();
   for (const it of body?.items ?? []) {

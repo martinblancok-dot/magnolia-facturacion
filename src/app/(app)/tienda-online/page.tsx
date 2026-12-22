@@ -161,7 +161,7 @@ export default async function TiendaOnline({ searchParams }: { searchParams: Pro
   const filas: FilaTienda[] = (data ?? []).map((p) => {
     const st = (p.stock ?? []) as { local_id: number; cantidad: number }[];
     const local = (id: number) => Number(st.find((s) => s.local_id === id)?.cantidad ?? 0);
-    const online = catalogo ? STOCK_LIBRE : stockOnline(st.map((s) => Number(s.cantidad)));
+    const online = catalogo ? STOCK_LIBRE : stockOnline([local(1)]);
     const pendiente = p.publicar_web !== !!p.tn_publicado || (p.publicar_web && (Number(p.tn_stock) !== online || Number(p.tn_precio) !== Number(p.precio_lista)));
     return {
       id: p.id, nombre: p.nombre, sku: p.sku, categoria: p.categoria, precio: pesos(Number(p.precio_lista)),

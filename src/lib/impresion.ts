@@ -2,8 +2,8 @@
 export const DIAS_CAMBIO = 15;
 
 export const DATOS_LOCAL: Record<number, { nombre: string; direccion: string; instagram: string }> = {
-  1: { nombre: "Magnolia Home", direccion: "San Martín 1031", instagram: "@magnolia.deco.alvear" },
-  2: { nombre: "Magnolia Beauty", direccion: "San Martín 784", instagram: "@magnolia.beauty.alvear" },
+  1: { nombre: "Magnolia", direccion: "San Martín 1031", instagram: "@magnolia.deco.alvear" },
+  2: { nombre: "Magnolia Beauty", direccion: "San Martín 1031", instagram: "@magnolia.beauty.alvear" },
 };
 
 /** Código corto de la venta: las primeras 8 letras de su id. */

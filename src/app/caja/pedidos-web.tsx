@@ -2,8 +2,8 @@
 // Aviso en la caja: pedidos de la tienda online que tiene que preparar (o entregar) este local.
 import { useState } from "react";
 import type { PedidoCaja } from "@/lib/tiendanube-pedidos";
+import { LOCAL_ACTIVO, NOMBRE_LOCAL } from "@/lib/locales";
 
-const NOMBRE_LOCAL: Record<number, string> = { 1: "Magnolia Home", 2: "Magnolia Beauty" };
 
 export function PedidosWeb({ pedidos, local, onCambio }: { pedidos: PedidoCaja[]; local: number; onCambio: () => void }) {
   const [abierto, setAbierto] = useState<number | null>(null);
@@ -38,12 +38,11 @@ export function PedidosWeb({ pedidos, local, onCambio }: { pedidos: PedidoCaja[]
         ))}
       </div>
       {pedidos.filter((p) => p.id === abierto).map((p) => {
-        const otroLocal = p.entrega === "retiro" && p.retira_local && p.retira_local !== local ? NOMBRE_LOCAL[p.retira_local] : null;
         return (
           <div key={p.id} className="mt-2 space-y-2 rounded-xl border border-linea bg-white p-3 text-sm">
             <p><b>Pedido #{p.numero}</b>{p.cliente ? ` · ${p.cliente}` : ""}{p.telefono ? ` · ${p.telefono}` : ""}</p>
             <p className="text-suave">
-              {p.entrega === "retiro" ? `Retira en ${p.retira_local ? NOMBRE_LOCAL[p.retira_local] : p.entrega_detalle ?? "el local"}` : `Envío: ${p.entrega_detalle ?? "a domicilio"}`}
+              {p.entrega === "retiro" ? `Retira en ${NOMBRE_LOCAL[LOCAL_ACTIVO]}` : `Envío: ${p.entrega_detalle ?? "a domicilio"}`}
             </p>
             <ul className="divide-y divide-linea">
               {p.items.map((i) => (
@@ -53,7 +52,6 @@ export function PedidosWeb({ pedidos, local, onCambio }: { pedidos: PedidoCaja[]
                 </li>
               ))}
             </ul>
-            {p.accion === "preparar" && otroLocal && <p className="rounded-lg bg-amber-50 px-2 py-1 text-amber-900">Después de prepararlo, llevalo a <b>{otroLocal}</b>: el cliente retira allá.</p>}
             {p.accion === "preparar" && p.entrega === "envio" && <p className="text-xs text-suave">Empacalo con el número de pedido a la vista para despacharlo.</p>}
             {error && <p className="text-red-700">{error}</p>}
             <div className="flex flex-wrap gap-2">
