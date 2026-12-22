@@ -4,6 +4,7 @@
 // - La caja de ese local ve el aviso para prepararlo cuando el pago está aprobado.
 // Entran por dos caminos: el aviso inmediato de Tiendanube (webhook) y una revisión en la
 // tarea automática por si algún aviso se perdió. Procesar el mismo pedido dos veces no duplica nada.
+import { LOCAL_ACTIVO, LOCAL_CERRADO } from "@/lib/locales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { type CredencialesTN, tn } from "./tiendanube";
 
@@ -53,16 +54,6 @@ export function localDeRetiro(p: Pick<PedidoTN, "shipping_pickup_type" | "shippi
   return null;
 }
 
-/** De qué local sale un producto: el que más unidades tiene; si empatan, donde retira el cliente, si no Home. */
-export function elegirLocal(stockPorLocal: Partial<Record<number, number>>, preferido: number | null): number {
-  const locales = [1, 2];
-  const cant = (l: number) => Number(stockPorLocal[l] ?? 0);
-  const max = Math.max(...locales.map(cant));
-  const candidatos = locales.filter((l) => cant(l) === max);
-  if (preferido && candidatos.includes(preferido)) return preferido;
-  return candidatos[0];
-}
-
 /** Estado del pedido en el sistema según lo que dice Tiendanube y lo que ya se hizo en el local. */
 export function siguienteEstado(actual: EstadoPedido | null, p: { cancelado: boolean; pagado: boolean; despachado: boolean }): EstadoPedido {
   if (p.cancelado) return "cancelado";
@@ -104,7 +95,7 @@ function leerPedido(p: PedidoTN) {
   };
 }
 
-type Prod = { id: string; tn_producto_id: number | null; tn_variante_id: number | null; sku: string; barcode: string; stock: { local_id: number; cantidad: number }[] };
+type Prod = { id: string; tn_producto_id: number | null; tn_variante_id: number | null; sku: string; barcode: string };
 
 /** Guarda o actualiza un pedido. Devuelve qué pasó, para el informe. */
 export async function guardarPedido(db: SupabaseClient, p: PedidoTN): Promise<"nuevo" | "actualizado" | "sin cambios" | "cancelado"> {
@@ -120,15 +111,15 @@ export async function guardarPedido(db: SupabaseClient, p: PedidoTN): Promise<"n
     const productosTN = items.map((i) => Number(i.product_id)).filter(Boolean);
     const codigos = items.flatMap((i) => [i.sku, i.barcode]).filter((x): x is string => !!x);
     const encontrados: Prod[] = [];
-    const sel = "id, tn_producto_id, tn_variante_id, sku, barcode, stock(local_id, cantidad)";
+    const sel = "id, tn_producto_id, tn_variante_id, sku, barcode";
     if (variantes.length) encontrados.push(...(((await db.from("productos").select(sel).in("tn_variante_id", variantes)).data ?? []) as unknown as Prod[]));
     if (productosTN.length) encontrados.push(...(((await db.from("productos").select(sel).in("tn_producto_id", productosTN)).data ?? []) as unknown as Prod[]));
     if (codigos.length) encontrados.push(...(((await db.from("productos").select(sel).in("barcode", codigos)).data ?? []) as unknown as Prod[]));
     // Colores: la variante de Tiendanube corresponde a un color del sistema (si está la migración 0032)
-    type Color = { id: string; producto_id: string; color: string; tn_variante_id: number; sku_variante: string; stock_variantes: { local_id: number; cantidad: number }[] };
+    type Color = { id: string; producto_id: string; color: string; tn_variante_id: number; sku_variante: string };
     const colores: Color[] = [];
     if (variantes.length) {
-      const r = await db.from("producto_variantes").select("id, producto_id, color, tn_variante_id, sku_variante, stock_variantes(local_id, cantidad)").in("tn_variante_id", variantes);
+      const r = await db.from("producto_variantes").select("id, producto_id, color, tn_variante_id, sku_variante").in("tn_variante_id", variantes);
       if (!r.error) colores.push(...((r.data ?? []) as unknown as Color[]));
     }
     const buscarColor = (i: (typeof items)[number]) =>
@@ -153,14 +144,12 @@ export async function guardarPedido(db: SupabaseClient, p: PedidoTN): Promise<"n
     const filas = items.map((i, n) => {
       const color = buscarColor(i);
       const prod = color ? null : buscar(i);
-      // Sale del local que tiene más de ese color (o del producto, si no tiene colores)
-      const stock = Object.fromEntries(((color ? color.stock_variantes : prod?.stock) ?? []).map((s) => [s.local_id, Number(s.cantidad)]));
       return {
         pedido_id: p.id, n: n + 1, producto_id: color?.producto_id ?? prod?.id ?? null,
         ...(color ? { variante_id: color.id, color: color.color } : {}),
         nombre: nombreProducto(i.name) || "Producto", sku: i.sku || i.barcode || null,
         cantidad: Math.max(1, Number(i.quantity) || 1), precio: Number(i.price) || 0,
-        local_id: elegirLocal(stock, fila.retira_local),
+        local_id: LOCAL_ACTIVO,
       };
     });
     if (filas.length) {
@@ -256,7 +245,10 @@ export interface PedidoCaja {
   items: { n: number; nombre: string; sku: string | null; cantidad: number; preparado: boolean; sinStock: boolean }[];
 }
 
-/** Pedidos online que tiene que atender la caja de un local. */
+/** La caja que queda atiende también los pedidos que habían entrado para Beauty. */
+export const localesDeCaja = (local: number) => (local === LOCAL_ACTIVO ? [LOCAL_ACTIVO, LOCAL_CERRADO] : []);
+
+/** Pedidos online que tiene que atender la caja. */
 export async function pedidosParaCaja(db: SupabaseClient, local: number): Promise<PedidoCaja[]> {
   const { data, error } = await db.from("pedidos_web")
     .select("id, numero, estado, cliente, telefono, entrega, entrega_detalle, retira_local, pedidos_web_items(n, nombre, sku, cantidad, local_id, producto_id, preparado_en)")
@@ -265,9 +257,9 @@ export async function pedidosParaCaja(db: SupabaseClient, local: number): Promis
   const out: PedidoCaja[] = [];
   for (const p of data ?? []) {
     const todos = (p.pedidos_web_items ?? []) as { n: number; nombre: string; sku: string | null; cantidad: number; local_id: number | null; producto_id: string | null; preparado_en: string | null }[];
-    const mios = todos.filter((i) => i.local_id === local);
+    const mios = todos.filter((i) => localesDeCaja(local).includes(Number(i.local_id)));
     const faltan = mios.some((i) => !i.preparado_en);
-    const retiraAca = p.entrega === "retiro" && p.retira_local === local && p.estado === "preparado";
+    const retiraAca = p.entrega === "retiro" && (p.retira_local === null || localesDeCaja(local).includes(p.retira_local)) && p.estado === "preparado";
     if (!(p.estado === "a_preparar" && faltan) && !retiraAca) continue;
     out.push({
       id: Number(p.id), numero: p.numero, cliente: p.cliente, telefono: p.telefono,
@@ -283,7 +275,7 @@ export async function pedidosParaCaja(db: SupabaseClient, local: number): Promis
 export async function marcarPreparado(db: SupabaseClient, id: number, local: number, usuario: string) {
   const ahora = new Date().toISOString();
   const { error } = await db.from("pedidos_web_items").update({ preparado_en: ahora, preparado_por: usuario })
-    .eq("pedido_id", id).eq("local_id", local).is("preparado_en", null);
+    .eq("pedido_id", id).in("local_id", localesDeCaja(local)).is("preparado_en", null);
   if (error) throw new Error(error.message);
   const { data: resto } = await db.from("pedidos_web_items").select("n").eq("pedido_id", id).is("preparado_en", null);
   if (!resto?.length) await db.from("pedidos_web").update({ estado: "preparado", preparado_en: ahora }).eq("id", id).eq("estado", "a_preparar");

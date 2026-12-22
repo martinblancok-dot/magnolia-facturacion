@@ -80,7 +80,7 @@ export function Impreso({ venta, tipo }: { venta: VentaImpresa; tipo: TipoImpres
           <Barras valor={`GC${venta.giftcard_nueva.codigo}`} />
           <p className="t-centro t-grande">{venta.giftcard_nueva.codigo}</p>
           <hr />
-          <p className="t-centro">Válida en <b>Magnolia Home</b> (San Martín 1031) y <b>Magnolia Beauty</b> (San Martín 784).</p>
+          <p className="t-centro">Válida en <b>Magnolia</b> (San Martín 1031).</p>
           <p className="t-centro t-chico">Se puede usar en una o varias compras hasta agotar el saldo. Presentá esta tarjeta al pagar.</p>
         </>
       ) : tipo === "recibo" ? (

@@ -8,7 +8,7 @@ const LINKS = [
   { href: "/reportes", t: "Reportes", d: "Ventas, ganancia, más vendidos y horarios" },
   { href: "/cuentas", t: "Cuentas corrientes", d: "Lo que debe cada clienta y sus pagos" },
   { href: "/tienda-online", t: "Tienda online", d: "Qué productos se publican en Tiendanube" },
-  { href: "/stock/reposicion", t: "Reposición y faltantes", d: "Qué pedir a cada proveedor y qué pasar entre locales" },
+  { href: "/stock/reposicion", t: "Reposición y faltantes", d: "Qué pedir a cada proveedor y qué se está por terminar" },
   { href: "/etiquetas", t: "Etiquetas", d: "Imprimir etiquetas con código y precio" },
   { href: "/autorizaciones", t: "Descuentos para autorizar", d: "Pedidos de los colaboradores desde la caja" },
   { href: "/stock", t: "Stock", d: "Cargar mercadería y controlar con el lector" },

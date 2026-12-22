@@ -4,6 +4,7 @@
 // - Stock online = el del local con más unidades, menos 1 de margen (si queda 1 sola, se publica 1).
 // - Modo catálogo (ajuste "tienda_modo_catalogo"): mientras está prendido se manda "sin control de stock",
 //   para mostrar los productos aunque el stock no esté contado. Se guarda como tn_stock = -1.
+import { LOCAL_ACTIVO } from "@/lib/locales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { type CredencialesTN, tn } from "./tiendanube";
 
@@ -198,7 +199,7 @@ export async function sincronizarTienda(db: SupabaseClient, c: CredencialesTN, o
   const tareas = productos.map((p) => {
     const quiere = p.publicar_web && p.activo;
     const precio = Math.round(Number(p.precio_lista) * 100) / 100;
-    const stock = catalogo ? STOCK_LIBRE : stockOnline((p.stock ?? []).map((s) => Number(s.cantidad)));
+    const stock = catalogo ? STOCK_LIBRE : stockOnline((p.stock ?? []).filter((s) => s.local_id === LOCAL_ACTIVO).map((s) => Number(s.cantidad)));
     const crear = quiere && !p.tn_producto_id;
     const visibilidad = !!p.tn_producto_id && (p.tn_publicado ?? true) !== quiere;
     const plan = planColoresTN(p.producto_variantes ?? [], precio, catalogo);
@@ -293,7 +294,7 @@ export async function sincronizarTienda(db: SupabaseClient, c: CredencialesTN, o
 /** Qué colores hay que crear o actualizar en la tienda. Los colores dados de baja quedan con stock 0 (no se borran). */
 export function planColoresTN(colores: FilaColor[], precio: number, catalogo = false) {
   const activos = colores.filter((v) => v.activo).sort((a, b) => a.orden - b.orden || a.color.localeCompare(b.color))
-    .map((v) => ({ ...v, stockOnline: catalogo ? STOCK_LIBRE : stockOnline((v.stock_variantes ?? []).map((s) => Number(s.cantidad))) }));
+    .map((v) => ({ ...v, stockOnline: catalogo ? STOCK_LIBRE : stockOnline((v.stock_variantes ?? []).filter((s) => s.local_id === LOCAL_ACTIVO).map((s) => Number(s.cantidad))) }));
   const cambios = [
     ...activos.filter((v) => !v.tn_variante_id || Number(v.tn_precio) !== precio || Number(v.tn_stock) !== v.stockOnline),
     ...colores.filter((v) => !v.activo && v.tn_variante_id && Number(v.tn_stock) !== 0).map((v) => ({ ...v, stockOnline: 0 })),

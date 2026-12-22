@@ -52,7 +52,7 @@ export default async function GiftCards({ searchParams }: { searchParams: Promis
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Gift cards</h1>
-          <p className="text-sm text-suave">Se venden desde la caja (🎁 Vender gift card) y se usan en los dos locales.</p>
+          <p className="text-sm text-suave">Se venden desde la caja (🎁 Vender gift card).</p>
         </div>
         <form className="flex gap-2">
           <input name="q" defaultValue={sp.q ?? ""} className="campo w-64" placeholder="Código o nombre de quien la recibió" autoComplete="off" />

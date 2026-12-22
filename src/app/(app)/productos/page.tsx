@@ -69,7 +69,7 @@ export default async function Productos({ searchParams }: { searchParams: Promis
                   <span className="text-right text-sm">
                     <span className="block font-semibold">{pesos(Number(p.precio_lista))} <span className="font-normal text-suave">lista</span></span>
                     <span className="block">{pesos(Number(p.precio_efectivo))} <span className="text-suave">efectivo</span></span>
-                    <span className="block text-xs text-suave">Stock Home {stockDe(p, 1)} · Beauty {stockDe(p, 2)}</span>
+                    <span className="block text-xs text-suave">Stock {stockDe(p, 1)}</span>
                   </span>
                 </>
               );
