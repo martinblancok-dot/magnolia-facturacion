@@ -12,7 +12,7 @@ import { traerCobros } from "../mercadopago";
 import { pedirTicket } from "../arca/wsaa";
 import { solicitarCAE, ultimoNumero, type Credenciales } from "../arca/wsfe";
 import { almacenSupabase, guardarCobros, traerEmisores } from "./almacen";
-import { separarCobradasConNave } from "./nave";
+import { separarCobradasConNave, idCobroNave } from "./nave";
 
 export type OrigenFactura = { tipo: "venta" | "cc_pago"; id: string };
 export interface ResultadoFacturaCaja { facturaId: string; numero: string; importe: number; cae: string; emisor: string; ambiente: string }
@@ -111,6 +111,14 @@ export async function facturarDesdeCaja(
       // Cobrada con el QR de Nave (ya confirmada con Nave): se factura con la cuenta de ARCA de Nave (la de Martín)
       const { data: aj } = await db.from("ajustes").select("clave, valor").in("clave", ["emisor_nave", "emisor_efectivo"]);
       emisorId = aj?.find((x) => x.clave === "emisor_nave")?.valor ?? aj?.find((x) => x.clave === "emisor_efectivo")?.valor ?? usuarioSesionId;
+      // Si la tarea automática ya la pasó a "Por facturar", se reserva ese cobro para no facturarla dos veces
+      const { data: enLista } = await db.from("cobros").select("id, usuario_id, estado").eq("mp_id", idCobroNave(o.id));
+      for (const c of enLista ?? []) {
+        if (c.estado === "facturado" || c.estado === "enviando") throw new Error("Esta venta cobrada con Nave ya fue facturada (o se está facturando ahora).");
+        if (!ESTADOS_LIBRES.includes(c.estado)) throw new Error("El cobro de Nave de esta venta está marcado como que no es una venta.");
+        emisorId = c.usuario_id;
+      }
+      cobros = (enLista ?? []) as typeof cobros;
     } else if (partesAVerificar(d.venta).length > 0) {
       let r = await cobrosDelPago(db, o, d);
       if (r.encontrados.length < r.esperados) { await actualizarCobros(db, d.creadaEn); r = await cobrosDelPago(db, o, d); }

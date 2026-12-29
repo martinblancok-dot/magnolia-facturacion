@@ -12,6 +12,7 @@ import { sincronizarTienda } from "@/lib/tiendanube-sync";
 import { traerFotosSiToca } from "@/lib/tiendanube-fotos";
 import { registrarAvisosTN, revisarPedidosTN } from "@/lib/tiendanube-pedidos";
 import { confirmarTransferenciasConCaja } from "@/lib/supabase/turnos";
+import { pasarNaveAFacturar, vincularFacturasNave } from "@/lib/supabase/nave";
 import { almacenSupabase, clienteServidor, conciliarUsuario, guardarCobros, traerEmisores } from "@/lib/supabase/almacen";
 
 const arca = { pedirTicket, ultimoNumero, solicitarCAE };
@@ -38,6 +39,8 @@ export async function POST(req: Request) {
   }
   // 2) Transferencias que coinciden con una venta de la caja → son venta (pasan a "Por facturar")
   try { informe.transferenciasConfirmadasPorCaja = await confirmarTransferenciasConCaja(db, desde); } catch (err) { informe.errorCruceCaja = (err as Error).message; }
+  // 2b) Ventas cobradas con Nave de turnos ya cerrados → "Por facturar" en la cuenta de ARCA de Nave
+  try { informe.naveAFacturar = await pasarNaveAFacturar(db, ahora); } catch (err) { informe.errorNave = (err as Error).message; }
   // 3) Por cada persona: conciliar con facturas hechas a mano y facturar
   for (const e of emisores) {
     const r: Record<string, unknown> = { cobrosNuevos: nuevos[e.nombre] };
@@ -49,6 +52,7 @@ export async function POST(req: Request) {
     }
     informe[e.nombre] = r;
   }
+  try { await vincularFacturasNave(db); } catch { /* se vuelve a intentar en la próxima vuelta */ }
   // 4) Tienda online: primero los pedidos (descuentan stock), después precios y stock al día (con el tiempo que quede)
   try {
     const cred = await leerCredencialesTN(db);
