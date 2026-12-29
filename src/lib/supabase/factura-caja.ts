@@ -12,6 +12,7 @@ import { traerCobros } from "../mercadopago";
 import { pedirTicket } from "../arca/wsaa";
 import { solicitarCAE, ultimoNumero, type Credenciales } from "../arca/wsfe";
 import { almacenSupabase, guardarCobros, traerEmisores } from "./almacen";
+import { separarCobradasConNave } from "./nave";
 
 export type OrigenFactura = { tipo: "venta" | "cc_pago"; id: string };
 export interface ResultadoFacturaCaja { facturaId: string; numero: string; importe: number; cae: string; emisor: string; ambiente: string }
@@ -57,8 +58,9 @@ async function cobrosDelPago(db: SupabaseClient, o: OrigenFactura, d: DatosOrige
     db.from("ventas").select("*").eq("anulada", false).eq("prueba", false).neq("medio_pago", "efectivo").gte("creada_en", desde).lte("creada_en", hasta).limit(3000),
     db.from("cc_pagos").select("id, creado_en, medio, monto").eq("anulado", false).eq("prueba", false).neq("medio", "efectivo").gte("creado_en", desde).lte("creado_en", hasta).limit(2000),
   ]);
+  const { resto } = await separarCobradasConNave(db, (ventas ?? []).filter((v) => !String(v.terminal ?? "").startsWith("Aronium")).map((v) => ({ ...v, total: Number(v.total) })));
   const ventasCruce: VentaTurno[] = [
-    ...(ventas ?? []).filter((v) => !String(v.terminal ?? "").startsWith("Aronium")).map((v) => ({ ...v, total: Number(v.total) })),
+    ...resto,
     ...(ccs ?? []).map((p) => ({ id: p.id, creada_en: p.creado_en, medio_pago: p.medio as MedioPago, total: Number(p.monto) })),
   ];
   const cruce = cruzarPagos(ventasCruce, (cobros ?? []).map((c) => ({ ...c, importe: Number(c.importe) })) as CobroMP[]);
@@ -104,7 +106,12 @@ export async function facturarDesdeCaja(
     // ---- 1) Verificar el pago en Mercado Pago (todo lo que no es efectivo)
     let emisorId: string | null = null;
     let cobros: { id: string; usuario_id: string; estado: string }[] = [];
-    if (partesAVerificar(d.venta).length > 0) {
+    const conNave = o.tipo === "venta" && (await separarCobradasConNave(db, [{ id: o.id, total: d.total }])).conNave.has(o.id);
+    if (conNave) {
+      // Cobrada con el QR de Nave (ya confirmada con Nave): se factura con la cuenta de ARCA de Nave (la de Martín)
+      const { data: aj } = await db.from("ajustes").select("clave, valor").in("clave", ["emisor_nave", "emisor_efectivo"]);
+      emisorId = aj?.find((x) => x.clave === "emisor_nave")?.valor ?? aj?.find((x) => x.clave === "emisor_efectivo")?.valor ?? usuarioSesionId;
+    } else if (partesAVerificar(d.venta).length > 0) {
       let r = await cobrosDelPago(db, o, d);
       if (r.encontrados.length < r.esperados) { await actualizarCobros(db, d.creadaEn); r = await cobrosDelPago(db, o, d); }
       if (r.encontrados.length < r.esperados) throw new Error("El pago todavía no figura en Mercado Pago. Esperá a que se acredite y volvé a intentar: no se factura hasta que entre.");
@@ -175,6 +182,13 @@ export async function facturarDesdeCaja(
 export async function titularDelPago(db: SupabaseClient, o: OrigenFactura): Promise<{ nombre: string | null; documento: string | null } | null> {
   const d = await cargarOrigen(db, o);
   if (partesAVerificar(d.venta).length === 0) return null;
+  if (o.tipo === "venta") {
+    const n = await separarCobradasConNave(db, [{ id: o.id, total: d.total }]);
+    if (n.conNave.has(o.id)) {
+      const c = n.nave.get(o.id)!.cobros.find((x) => x.pagador_doc_nro || x.pagador_nombre);
+      return c ? { nombre: c.pagador_nombre ?? null, documento: c.pagador_doc_nro ?? null } : null;
+    }
+  }
   const { encontrados } = await cobrosDelPago(db, o, d);
   if (!encontrados.length) return null;
   const { data, error } = await db.from("cobros").select("payer_doc_nro, payer_nombre").in("id", encontrados.map((c) => c.id));

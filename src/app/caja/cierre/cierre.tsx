@@ -87,7 +87,7 @@ export function CierreCaja() {
   const otras = ((datos as Cierre & { terminales?: { id: string; nombre: string; pendientes: number; visto_en: string }[] }).terminales ?? [])
     .filter((t) => t.id !== estaCompu);
   const otrasConPendientes = otras.filter((t) => t.pendientes > 0);
-  const hayAlertas = alertas.ventasSinCobro.length > 0 || alertas.cobrosSinVenta.length > 0;
+  const hayAlertas = alertas.ventasSinCobro.length > 0 || alertas.cobrosSinVenta.length > 0 || alertas.naveSinVenta?.length > 0;
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-6">
@@ -135,6 +135,14 @@ export function CierreCaja() {
         <h2 className="font-semibold">Pagos revisados con Mercado Pago</h2>
         {alertas.erroresMP.length > 0 && <p className="mt-1 text-sm text-red-800">No se pudo consultar Mercado Pago: {alertas.erroresMP.join(" · ")}</p>}
         <p className="mt-1 text-sm text-green-800">✓ {alertas.verificados} pagos con tarjeta, QR o transferencia encontrados en Mercado Pago.</p>
+        {alertas.verificadosNave > 0 && <p className="text-sm text-green-800">✓ {alertas.verificadosNave} {alertas.verificadosNave === 1 ? "pago con el QR de Nave confirmado" : "pagos con el QR de Nave confirmados"} con Nave.</p>}
+        {alertas.naveSinVenta?.length > 0 && (
+          <div className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-900">
+            <b>⚠ {alertas.naveSinVenta.length} {alertas.naveSinVenta.length === 1 ? "pago entró" : "pagos entraron"} por el QR de Nave sin venta registrada</b>
+            <p>Puede que la venta no se haya guardado en la compu. Revisá con quien cobró.</p>
+            <ul className="mt-1">{alertas.naveSinVenta.map((n) => <li key={n.id}>{hora(n.fecha_hora)} · venta {n.venta_id.slice(0, 8).toUpperCase()} · <b>{pesos(n.monto)}</b></li>)}</ul>
+          </div>
+        )}
         {alertas.ventasSinCobro.length > 0 && (
           <div className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-900">
             <b>⚠ {alertas.ventasSinCobro.length} {alertas.ventasSinCobro.length === 1 ? "pago no entró" : "pagos no entraron"} a Mercado Pago</b>
